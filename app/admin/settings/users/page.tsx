@@ -1,8 +1,10 @@
 import { UnauthorizedState } from "@/src/components/shared/unauthorized-state";
 import { UsersClient } from "@/src/components/users/users-client";
 
+import { getPendingInvitations } from "@/src/lib/supabase/staff-invitation-queries";
 import { currentStaffAccess } from "@/src/lib/supabase/staff-permissions";
 import { getStaffList } from "@/src/lib/supabase/staff-queries";
+
 import { parseStaffFilters, parseStaffPage, parseStaffSort } from "@/src/lib/utils/staff-filters";
 
 /*
@@ -30,7 +32,10 @@ export default async function UsersPage({ searchParams }: UsersPageProps) {
     return <UnauthorizedState />;
   }
 
-  const { staff, roles, departments, readFailed } = await getStaffList();
+  const [{ staff, roles, departments, readFailed }, invitationResult] = await Promise.all([
+    getStaffList(),
+    getPendingInvitations(),
+  ]);
 
   return (
     <UsersClient
@@ -44,6 +49,8 @@ export default async function UsersPage({ searchParams }: UsersPageProps) {
       readFailed={readFailed}
       usingProtectedRoleFallback={access.usingProtectedRoleFallback}
       setupMissing={access.setup.missing}
+      invitations={invitationResult.invitations}
+      invitationsReadFailed={invitationResult.readFailed}
     />
   );
 }
