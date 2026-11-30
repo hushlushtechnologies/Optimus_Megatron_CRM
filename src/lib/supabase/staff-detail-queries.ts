@@ -65,7 +65,7 @@ export async function getStaffDetail(profileId: string): Promise<StaffDetail> {
   const { data, error } = await supabase
     .from("profiles")
     .select(
-      "id, staff_code, full_name, avatar_url, role_id, status, phone, department, job_title, invited_at, activated_at, updated_at, status_reason, roles(name, rank, protected)",
+      "id, staff_code, full_name, avatar_url, role_id, status, phone, department, job_title, invited_at, activated_at, updated_at, status_reason, roles!profiles_role_id_fkey(name, rank, protected)",
     )
     .eq("id", profileId)
     .maybeSingle();

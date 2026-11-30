@@ -1,4 +1,5 @@
 import { cookies } from "next/headers";
+import { ErrorState } from "@/src/components/shared/error-state";
 import { getLeadMetrics, getLeadsForKanban, getLeadRows } from "@/src/lib/supabase/lead-queries";
 import { getLeadFilterLookups, getLeadLostReasons } from "@/src/lib/supabase/lead-lookups";
 import { parseLeadFilters } from "@/src/lib/utils/lead-filters";
@@ -32,6 +33,20 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       : Promise.resolve(null),
     view === "kanban" ? getLeadLostReasons() : Promise.resolve([]),
   ]);
+
+  /*
+   * A failed table read is not an empty pipeline. getLeadRows reports `failed`
+   * now; without this the page rendered "0 leads" over the empty table, which
+   * reads as a filter that matched nothing.
+   */
+  if (tableData?.failed) {
+    return (
+      <ErrorState
+        title="Leads couldn't be loaded"
+        description="The lead list is unavailable right now. Nothing has been lost — refresh the page to try again."
+      />
+    );
+  }
 
   const resultCount = kanbanData
     ? Object.values(kanbanData.stageTotals).reduce((sum, n) => sum + n, 0)

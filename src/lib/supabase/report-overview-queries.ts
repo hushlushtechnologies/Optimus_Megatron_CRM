@@ -151,14 +151,35 @@ export async function getReportOverview(
 
   /* ---- money: needs the rows, so these can be partial ---- */
 
-  let completedValueQuery = supabase
-    .from("sales_deal_list")
-    .select("total_due, currency", { count: "exact" })
+  /*
+   * The ids of this period's completed deals, from `sales_deals` — the TABLE.
+   *
+   * `completed_at` is on the table and NOT on `sales_deal_list`, so the
+   * previous version of this query failed every time with
+   *
+   *     42703  column sales_deal_list.completed_at does not exist
+   *
+   * which `interpretCounted` turned into a failed figure, so the Sales
+   * Overview report showed a correct count of completed deals beside a
+   * "couldn't be loaded" value for them. It went unnoticed because nothing
+   * fails until somebody opens the report.
+   *
+   * The giveaway was sitting thirty lines above: `completedCount` asks the
+   * same question of the same deals and reads `sales_deals`. One concept, two
+   * sources, and only one of them has the column.
+   *
+   * Found on 30 November while fixing the same mistake on the dashboard,
+   * which I had introduced in Batch A by copying this query.
+   */
+  let completedValueIds = supabase
+    .from("sales_deals")
+    .select("id", { count: "exact" })
     .eq("status", "Completed")
+    .not("completed_at", "is", null)
     .lt("completed_at", toIso)
     .limit(MONEY_PAGE);
 
-  if (fromIso) completedValueQuery = completedValueQuery.gte("completed_at", fromIso);
+  if (fromIso) completedValueIds = completedValueIds.gte("completed_at", fromIso);
 
   const outstandingQuery = supabase
     .from("sales_deal_list")
@@ -180,14 +201,14 @@ export async function getReportOverview(
 
   if (filters.location) {
     completedCount = completedCount.eq("location_id", filters.location);
-    completedValueQuery = completedValueQuery.eq("location_id", filters.location);
+    completedValueIds = completedValueIds.eq("location_id", filters.location);
     drivesCount = drivesCount.eq("location_id", filters.location);
   }
 
   if (filters.staff) {
     /* The deal's own owner, never the customer's relationship manager. */
     completedCount = completedCount.eq("owner_id", filters.staff);
-    completedValueQuery = completedValueQuery.eq("owner_id", filters.staff);
+    completedValueIds = completedValueIds.eq("owner_id", filters.staff);
   }
 
   const [
@@ -206,7 +227,7 @@ export async function getReportOverview(
     customersCount,
     drivesCount,
     reservationsCount,
-    completedValueQuery,
+    completedValueIds,
     outstandingQuery,
     paymentsQuery,
     supabase.from("sales_settings").select("currency").maybeSingle(),
@@ -216,11 +237,47 @@ export async function getReportOverview(
 
   /* ---- money figures ---- */
 
-  const valueCounted = interpretCounted<{ total_due: string | number | null }>(
+  /*
+   * Ids first, then their values from the view. Chunked, because `.in()`
+   * becomes a URL and a long period's worth of ids would make one too long.
+   */
+  const valueIds = interpretCounted<{ id: string }>(
     completedValueRes,
     MONEY_PAGE,
     "completed deal value",
   );
+
+  const VALUE_IN_CHUNK = 150;
+  const valueRows: { total_due: string | number | null }[] = [];
+  let valueRowsError: string | null = valueIds.error;
+
+  if (!valueRowsError) {
+    for (let i = 0; i < valueIds.rows.length; i += VALUE_IN_CHUNK) {
+      const ids = valueIds.rows.slice(i, i + VALUE_IN_CHUNK).map((row) => row.id);
+
+      const { data, error } = await supabase
+        .from("sales_deal_list")
+        .select("total_due")
+        .in("id", ids);
+
+      if (error) {
+        console.error('report aggregate "completed deal value" view error:', error);
+        valueRowsError = error.message;
+        break;
+      }
+
+      valueRows.push(...((data ?? []) as unknown as { total_due: string | number | null }[]));
+    }
+  }
+
+  /* Shaped like an interpretCounted result so figureFrom is unchanged below:
+     the completeness is the id query's, which is where the cap applies. */
+  const valueCounted = {
+    rows: valueRows,
+    total: valueIds.total,
+    complete: valueIds.complete,
+    error: valueRowsError,
+  };
 
   const outstandingCounted = interpretCounted<{ balance_due: string | number | null }>(
     outstandingRes,

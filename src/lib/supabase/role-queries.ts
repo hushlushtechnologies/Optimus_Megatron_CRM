@@ -183,14 +183,24 @@ async function roleMemberCounts(): Promise<Map<string, number>> {
 }
 
 /** The permission keys the signed-in user holds, for the grant-what-you-hold rule. */
-export async function myPermissionKeys(): Promise<string[]> {
+export async function myPermissionKeys(): Promise<string[] | null> {
   const supabase = await createClient();
 
   const { data, error } = await supabase.rpc("get_my_permissions");
 
+  /*
+   * Null, not [].
+   *
+   * An empty key set fails SAFE — the grant-what-you-hold rule refuses every
+   * toggle — so this was never a privilege hole. It was a silent one: the
+   * matrix renders every permission as un-grantable with no explanation, which
+   * looks exactly like an account that legitimately holds nothing.
+   *
+   * Null makes the page say so instead. Mine from Sprint 11.
+   */
   if (error) {
     console.error("myPermissionKeys failed:", error.message);
-    return [];
+    return null;
   }
 
   return Array.isArray(data) ? (data as string[]) : [];

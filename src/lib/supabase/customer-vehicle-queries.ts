@@ -48,7 +48,7 @@ interface RawVehicleRelationRow {
    CUSTOMER VEHICLE RELATIONS
 ========================================================= */
 
-export async function getCustomerVehicleRelations(customerId: string): Promise<VehicleRelationRow[]> {
+export async function getCustomerVehicleRelations(customerId: string): Promise<VehicleRelationRow[] | null> {
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -77,10 +77,15 @@ export async function getCustomerVehicleRelations(customerId: string): Promise<V
       ascending: false,
     });
 
+  /* Null, not []. An empty list renders "no vehicles linked to this customer",
+     which is a statement about the customer. One customer can hold several
+     vehicles, leads and deals — that relationship is the business architecture
+     the sprint plan says to preserve, so losing it to a failed read must not
+     look like the customer simply not having any. */
   if (error) {
     console.error("[getCustomerVehicleRelations] relation query error:", error);
 
-    return [];
+    return null;
   }
 
   const rows = (data ?? []) as unknown as RawVehicleRelationRow[];

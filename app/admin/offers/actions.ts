@@ -234,14 +234,12 @@ async function replaceTargetingAndRules(
 
   if (v.eligibilityRules.length > 0) {
     const { error } = await supabase.from("promotion_eligibility_rules").insert(
-      (v.eligibilityRules as { ruleKind: string; operator: string; value: unknown }[]).map(
-        (rule) => ({
-          promotion_id: promotionId,
-          rule_kind: rule.ruleKind,
-          operator: rule.operator,
-          value: shapeRuleValue(rule.ruleKind, rule.operator, rule.value),
-        }),
-      ),
+      (v.eligibilityRules as { ruleKind: string; operator: string; value: unknown }[]).map((rule) => ({
+        promotion_id: promotionId,
+        rule_kind: rule.ruleKind,
+        operator: rule.operator,
+        value: shapeRuleValue(rule.ruleKind, rule.operator, rule.value),
+      })),
     );
 
     if (error) {
@@ -452,10 +450,7 @@ export interface OfferBulkResult {
   error: string | null;
 }
 
-async function runBulk(
-  ids: string[],
-  each: (id: string) => Promise<ActionResult>,
-): Promise<OfferBulkResult> {
+async function runBulk(ids: string[], each: (id: string) => Promise<ActionResult>): Promise<OfferBulkResult> {
   let done = 0;
   let skipped = 0;
   let firstProblem: string | null = null;
@@ -586,7 +581,13 @@ export async function searchTargetCarsAction(
   const parsed = carSearchSchema.safeParse(input);
   if (!parsed.success) return { cars: [], error: "Please try again." };
 
-  return { cars: await searchCarsForTargeting(parsed.data.term), error: null };
+  const cars = await searchCarsForTargeting(parsed.data.term);
+
+  /* Null means the search itself failed. Returning it as an empty result would
+     tell the person no car matches what they typed. */
+  if (cars === null) return { cars: [], error: "Couldn't search vehicles just now. Please try again." };
+
+  return { cars, error: null };
 }
 
 /* =========================================================
@@ -749,7 +750,14 @@ export async function searchAssignCustomersAction(
   const parsed = customerSearchSchema.safeParse(input);
   if (!parsed.success) return { customers: [], error: "Please try again." };
 
-  return { customers: await searchCustomersForAssignment(parsed.data.term), error: null };
+  const customers = await searchCustomersForAssignment(parsed.data.term);
+
+  /* Null means the search failed, not that no customer matches. */
+  if (customers === null) {
+    return { customers: [], error: "Couldn't search customers just now. Please try again." };
+  }
+
+  return { customers, error: null };
 }
 
 /* =========================================================

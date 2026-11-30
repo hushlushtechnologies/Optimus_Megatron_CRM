@@ -1,14 +1,15 @@
 "use server";
 
-import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 
+import { mailProviderState, sendInvitationEmail } from "@/src/lib/mail/provider";
+import { notifyStaffAdministrators } from "@/src/lib/notifications/staff-notifications";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { recordStaffAuditEvent } from "@/src/lib/supabase/staff-audit";
 import { currentStaffAccess } from "@/src/lib/supabase/staff-permissions";
-import { mailProviderState, sendInvitationEmail } from "@/src/lib/mail/provider";
-import { inviteStaffSchema } from "@/src/lib/validation/staff";
 import { invitationLink, issueInvitationToken } from "@/src/lib/utils/staff-invitation-token";
+import { inviteStaffSchema } from "@/src/lib/validation/staff";
 
 /*
 |------------------------------------------------------------------------------
@@ -159,7 +160,7 @@ export async function inviteStaff(formData: FormData): Promise<InviteStaffResult
   if (existing.userId) {
     const { data: profileRow } = await admin
       .from("profiles")
-      .select("id, status, roles(name)")
+      .select("id, status, roles!profiles_role_id_fkey(name)")
       .eq("id", existing.userId)
       .maybeSingle();
 
@@ -276,6 +277,17 @@ export async function inviteStaff(formData: FormData): Promise<InviteStaffResult
     },
   });
 
+  await notifyStaffAdministrators({
+    type: "staff_invited",
+    audience: "users.manage",
+    title: `${input.fullName} has been invited as ${role.name}`,
+    description: input.department ? `${input.email} · ${input.department}` : input.email,
+    actorId: access.permissions.selfId,
+    entityId: userId,
+    // Reissuing a link is not a second joining, so it does not send again.
+    dedupeKey: `staff_invited:${invitationId}`,
+  });
+
   refresh();
 
   return {
@@ -316,7 +328,9 @@ export async function resendInvitation(invitationId: string): Promise<InviteStaf
   const invitation = row as { id: string; email: string; full_name: string; status: string };
 
   if (invitation.status !== "pending") {
-    return { error: `That invitation is ${invitation.status}, so it can't be resent. Invite them again instead.` };
+    return {
+      error: `That invitation is ${invitation.status}, so it can't be resent. Invite them again instead.`,
+    };
   }
 
   // A new token, which retires the old one. An invitation link that has been

@@ -52,6 +52,13 @@ export async function GET(request: NextRequest) {
   try {
     const result = await getSalesExportRows(range);
 
+    /* failed and empty are different answers. "No deals for that period" is a
+       statement about the month's revenue, so it must not stand in for a
+       broken query. */
+    if (result.failed) {
+      return fail("The export couldn't be built just now. Please try again.", 500);
+    }
+
     if (result.rows.length === 0) {
       return fail("There are no deals to export for that period.", 400);
     }

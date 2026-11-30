@@ -69,7 +69,9 @@ export async function getReservationHandovers(reservationId: string): Promise<Re
 
   return rows.map((row) => ({
     id: row.id,
-    previousOwnerName: row.previous_staff_id ? (names.get(row.previous_staff_id) ?? "A former colleague") : null,
+    previousOwnerName: row.previous_staff_id
+      ? (names.get(row.previous_staff_id) ?? "A former colleague")
+      : null,
     newOwnerName: row.new_staff_id ? (names.get(row.new_staff_id) ?? "A former colleague") : null,
     // "System" when nothing identified the actor — a trigger firing under a
     // service-role connection has no auth.uid().
@@ -97,16 +99,18 @@ export interface AssignableStaff {
  * Returns an empty list rather than throwing. An empty picker is a real answer
  * here: it means nobody holds reservations.request, which the dialog says.
  */
-export async function getAssignableReservationOwners(): Promise<AssignableStaff[]> {
+export async function getAssignableReservationOwners(): Promise<AssignableStaff[] | null> {
   const supabase = await createClient();
 
   const { data, error } = await supabase.rpc("list_assignable_staff", {
     p_permission: "reservations.request",
   });
 
+  /* Null, not []. An empty list tells the person nobody in the business may
+     own a reservation, which is never true. Mine from Sprint 11. */
   if (error) {
     console.error("getAssignableReservationOwners error:", error);
-    return [];
+    return null;
   }
 
   const rows = (data ?? []) as unknown as {

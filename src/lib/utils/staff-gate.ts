@@ -22,6 +22,7 @@ import { isStaffStatus, type StaffStatus } from "@/src/lib/types/staff";
 export type StaffGateState =
   | "ok"
   | "signed-out"
+  | "read-failed"
   | "no-profile"
   | "no-role"
   | "invited"
@@ -30,6 +31,27 @@ export type StaffGateState =
 
 export interface StaffGateInput {
   hasUser: boolean;
+  /**
+   * True when the profiles read failed, as distinct from finding no row.
+   *
+   * WHY THIS EXISTS, ADDED 30 NOVEMBER
+   *
+   * It did not, and the cost showed up immediately. A Super Admin with a
+   * perfectly good staff record was told "there is no staff record attached
+   * to this account. An administrator needs to invite you" — because the
+   * query had failed and a failed read arrived here as `profile: null`,
+   * indistinguishable from an account that genuinely has no row.
+   *
+   * That message is confident, specific, and sends the one person who could
+   * fix the problem off to look for an invitation that was never needed.
+   * Access is still refused either way, which is the right side to fail on;
+   * what was wrong was the explanation.
+   *
+   * This was written down as a deferred gap in Batch B's register, under
+   * getCurrentProfile. It stopped being deferred the first time it cost
+   * somebody an afternoon.
+   */
+  profileReadFailed?: boolean;
   /** Null when there is no profiles row for this auth user. */
   profile: {
     roleId: string | null;
@@ -51,6 +73,14 @@ export interface StaffGateInput {
 
 export function resolveStaffGateState(input: StaffGateInput): StaffGateState {
   if (!input.hasUser) return "signed-out";
+
+  /*
+   * Before the no-profile check, deliberately. A failed read tells us nothing
+   * about whether a row exists, so the more specific claim is unavailable and
+   * the honest answer is "could not check".
+   */
+  if (input.profileReadFailed) return "read-failed";
+
   if (!input.profile) return "no-profile";
 
   const { roleId, roleName } = input.profile;

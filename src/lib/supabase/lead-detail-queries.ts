@@ -271,7 +271,7 @@ export async function getLeadDetail(leadId: string): Promise<LeadSummary | null>
 // ACTIVE LEAD STAGES
 // =========================================================
 
-export async function getActiveLeadStages(): Promise<LeadStage[]> {
+export async function getActiveLeadStages(): Promise<LeadStage[] | null> {
   const supabase = await createClient();
 
   const { data, error } = await supabase
@@ -290,10 +290,12 @@ export async function getActiveLeadStages(): Promise<LeadStage[]> {
     .eq("is_active", true)
     .order("sort_order");
 
+  /* Null, not []. Zero stages disables the stage picker with no explanation,
+     so the person cannot move the lead and is not told why. */
   if (error) {
     console.error("getActiveLeadStages error:", error);
 
-    return [];
+    return null;
   }
 
   return (data ?? []) as LeadStage[];
@@ -311,7 +313,7 @@ export interface LeadAssignmentHistoryEntry {
   changedAt: string;
 }
 
-export async function getLeadAssignmentHistory(leadId: string): Promise<LeadAssignmentHistoryEntry[]> {
+export async function getLeadAssignmentHistory(leadId: string): Promise<LeadAssignmentHistoryEntry[] | null> {
   const supabase = await createClient();
 
   // =======================================================
@@ -334,10 +336,12 @@ export async function getLeadAssignmentHistory(leadId: string): Promise<LeadAssi
       ascending: false,
     });
 
+  /* Null, not []. A lead always has at least a creation in its history, so an
+     empty timeline is never a true answer — it only ever means the read broke. */
   if (error) {
     console.error("getLeadAssignmentHistory error:", error);
 
-    return [];
+    return null;
   }
 
   const rows = (data ?? []) as RawLeadAssignmentHistoryRow[];

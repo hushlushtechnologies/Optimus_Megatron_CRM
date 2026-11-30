@@ -40,10 +40,17 @@ export default async function RolesPage() {
         myRank: access.permissions.myRank,
         isProtected: access.permissions.isProtected,
         canManageRoles: access.permissions.canManageRoles,
-        heldKeys,
+        heldKeys: heldKeys ?? [],
       }}
       history={historyResult.history}
-      readFailed={matrix.readFailed}
+      /*
+        myPermissionKeys() returns null when get_my_permissions() fails. An
+        empty key set fails safe — every toggle refuses — but it looks exactly
+        like an account that holds nothing, so the grid would render as
+        legitimately all-disabled. Folding it into readFailed makes the page
+        say the permissions could not be read.
+      */
+      readFailed={matrix.readFailed || heldKeys === null}
       setupMissing={matrix.setupMissing}
     />
   );

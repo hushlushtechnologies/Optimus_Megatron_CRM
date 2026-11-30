@@ -154,9 +154,10 @@ export async function getPromotionsReport(
 
   /* ---- head counts ---- */
 
-  const headFigure = (
-    result: { count: number | null; error: { message: string } | null },
-  ): ReportFigure<number> =>
+  const headFigure = (result: {
+    count: number | null;
+    error: { message: string } | null;
+  }): ReportFigure<number> =>
     result.error ? figureFailed<number>(result.error.message) : figureOf(result.count ?? 0);
 
   /* ---- redemptions ---- */
@@ -176,7 +177,10 @@ export async function getPromotionsReport(
   const reversedRedemptions = countedRedemptions.rows.filter((row) => row.reversed_at !== null);
 
   const discountOf = (rows: RedemptionRow[]): Money =>
-    money(sumFils(rows, (row) => row.discount_fils), currency);
+    money(
+      sumFils(rows, (row) => row.discount_fils),
+      currency,
+    );
 
   const discountGiven = figureFrom(countedRedemptions, () => discountOf(liveRedemptions));
 
@@ -194,54 +198,60 @@ export async function getPromotionsReport(
 
   /* ---- campaign performance ---- */
 
-  const countedCampaigns = interpretCounted<CampaignRow>(
-    campaignList,
-    AGGREGATE_PAGE,
-    "campaigns",
-  );
+  const countedCampaigns = interpretCounted<CampaignRow>(campaignList, AGGREGATE_PAGE, "campaigns");
 
-  const byCampaign = figureFrom<CampaignRow, CampaignPerformanceRow[]>(countedCampaigns, (rows) => {
-    if (countedRedemptions.error) return [];
+  /*
+   * figureFailed, not an empty list inside the callback.
+   *
+   * Returning [] from a figureFrom compute function produces a *successful*
+   * figure with no rows — `value: []`, `error: null` — which is precisely what
+   * ReportFigure exists to prevent. The campaign table would have rendered as
+   * "no campaign activity in this period" when the redemptions read broke.
+   */
+  const byCampaign = countedRedemptions.error
+    ? figureFailed<CampaignPerformanceRow[]>(countedRedemptions.error)
+    : figureFrom<CampaignRow, CampaignPerformanceRow[]>(countedCampaigns, (rows) => {
+        const live = new Map<string, RedemptionRow[]>();
+        const reversed = new Map<string, number>();
 
-    const live = new Map<string, RedemptionRow[]>();
-    const reversed = new Map<string, number>();
+        for (const row of liveRedemptions) {
+          if (!row.promotion_id) continue;
+          const existing = live.get(row.promotion_id);
+          if (existing) existing.push(row);
+          else live.set(row.promotion_id, [row]);
+        }
 
-    for (const row of liveRedemptions) {
-      if (!row.promotion_id) continue;
-      const existing = live.get(row.promotion_id);
-      if (existing) existing.push(row);
-      else live.set(row.promotion_id, [row]);
-    }
+        for (const row of reversedRedemptions) {
+          if (!row.promotion_id) continue;
+          reversed.set(row.promotion_id, (reversed.get(row.promotion_id) ?? 0) + 1);
+        }
 
-    for (const row of reversedRedemptions) {
-      if (!row.promotion_id) continue;
-      reversed.set(row.promotion_id, (reversed.get(row.promotion_id) ?? 0) + 1);
-    }
+        return (
+          rows
+            .map((campaign) => {
+              const mine = live.get(campaign.id) ?? [];
 
-    return rows
-      .map((campaign) => {
-        const mine = live.get(campaign.id) ?? [];
-
-        return {
-          id: campaign.id,
-          name: campaign.name,
-          reference: campaign.reference,
-          status: campaign.status,
-          redemptions: mine.length,
-          reversals: reversed.get(campaign.id) ?? 0,
-          discount: discountOf(mine),
-        };
-      })
-      /* Campaigns with no activity in the period are noise in a period
-       * report — they are already on the campaigns list page. */
-      .filter((row) => row.redemptions > 0 || row.reversals > 0)
-      .sort(
-        (a, b) =>
-          Number(BigInt(b.discount.fils) - BigInt(a.discount.fils)) ||
-          b.redemptions - a.redemptions ||
-          a.name.localeCompare(b.name),
-      );
-  });
+              return {
+                id: campaign.id,
+                name: campaign.name,
+                reference: campaign.reference,
+                status: campaign.status,
+                redemptions: mine.length,
+                reversals: reversed.get(campaign.id) ?? 0,
+                discount: discountOf(mine),
+              };
+            })
+            /* Campaigns with no activity in the period are noise in a period
+             * report — they are already on the campaigns list page. */
+            .filter((row) => row.redemptions > 0 || row.reversals > 0)
+            .sort(
+              (a, b) =>
+                Number(BigInt(b.discount.fils) - BigInt(a.discount.fils)) ||
+                b.redemptions - a.redemptions ||
+                a.name.localeCompare(b.name),
+            )
+        );
+      });
 
   const byDiscountType = figureFrom<CampaignRow, NamedCount[]>(countedCampaigns, (rows) => {
     const groups = new Map<string, number>();

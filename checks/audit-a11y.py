@@ -59,7 +59,11 @@ COMPONENTS = sorted(
 # is the way the backlog shrinks. If the count drops without the baseline
 # moving, the check says so, so the number cannot quietly drift out of date.
 # ---------------------------------------------------------------------------
-ICON_BACKLOG = 121
+# Sprint 12 Batch C: 121 -> 119. Deleting app/test-connection/page.tsx and
+# replacing the Sprint 1 component gallery at app/page.tsx with a redirect
+# removed two decorative icons along with the pages that held them. Lowered so
+# the ratchet holds the gain rather than leaving two slots free for new ones.
+ICON_BACKLOG = 119
 
 findings: list[str] = []
 

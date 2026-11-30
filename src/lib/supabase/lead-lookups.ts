@@ -52,11 +52,25 @@ export async function getLeadTagOptions() {
 
 export async function getLeadLostReasons() {
   const supabase = await createClient();
-  const { data } = await supabase
+
+  /*
+   * The error is bound and logged. It was not, so a failed read returned an
+   * empty list and the "mark as lost" picker offered no reasons, with nothing
+   * written anywhere. Empty is still returned — the caller treats it as a
+   * lookup list and a missing reason blocks nothing — but it is now visible in
+   * the log instead of silent.
+   *
+   * empty-on-error: a lookup list for an optional picker; the caller cannot
+   * act on failure and an absent reason does not misstate anything.
+   */
+  const { data, error } = await supabase
     .from("lead_lost_reasons")
     .select("id, name, slug")
     .eq("is_active", true)
     .order("sort_order");
+
+  if (error) console.error("getLeadLostReasons error:", error);
+
   return data ?? [];
 }
 

@@ -84,6 +84,15 @@ export async function GET(request: NextRequest) {
       filters: parseEnquiryFilters(Object.fromEntries(params.entries())),
     });
 
+    /* A failed read is not an empty selection. 500 with its own wording, so
+       the person retries the export instead of re-checking their filters. */
+    if (rows === null) {
+      return NextResponse.json(
+        { error: "The export couldn't be built just now. Please try again." },
+        { status: 500 },
+      );
+    }
+
     if (rows.length === 0) {
       return NextResponse.json(
         { error: "There is nothing to export for the current selection." },

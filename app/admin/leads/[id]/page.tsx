@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { ErrorState } from "@/src/components/shared/error-state";
 import { getLeadDetail, getActiveLeadStages } from "@/src/lib/supabase/lead-detail-queries";
 import {
   getStaffOptions,
@@ -47,6 +48,21 @@ export default async function LeadDetailPage({ params }: LeadDetailPageProps) {
   ]);
 
   if (!lead) notFound();
+
+  /*
+   * Stages are the lead's controls, not decoration: without them the pipeline
+   * picker renders with nothing to choose, so the person cannot move the lead
+   * and is told nothing. getActiveLeadStages returns null on failure now, so
+   * say so rather than showing a dead control.
+   */
+  if (stages === null) {
+    return (
+      <ErrorState
+        title="This lead couldn't be fully loaded"
+        description="The pipeline stages are unavailable right now, so this lead can't be edited safely. Nothing has been lost — refresh the page to try again."
+      />
+    );
+  }
 
   return (
     <LeadDetailPageClient

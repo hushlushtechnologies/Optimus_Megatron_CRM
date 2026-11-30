@@ -215,6 +215,12 @@ export async function getPaymentRecorders(): Promise<PaymentRecorderOption[]> {
     .order("recorded_at", { ascending: false })
     .limit(RECORDER_SCAN_LIMIT);
 
+  /*
+   * empty-on-error: a convenience list for a filter dropdown. The docstring
+   * above says it — a name outside the scan simply is not offered as a
+   * shortcut, and the filter still works from an id in the URL. An empty list
+   * costs a shortcut and states nothing about the business.
+   */
   if (error) {
     console.error("getPaymentRecorders error:", error);
     return [];

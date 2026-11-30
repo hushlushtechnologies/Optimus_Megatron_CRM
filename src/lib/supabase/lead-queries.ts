@@ -263,9 +263,17 @@ export async function getLeadRows({
     .order("id", { ascending: true })
     .range(from, to);
 
+  /*
+   * `failed`, not a zero count. The page reads `tableData?.totalCount ?? 0`,
+   * so a broken query rendered "0 leads" with the empty table under it —
+   * indistinguishable from a filter that matched nothing.
+   *
+   * A flag rather than null, because null already means something here: the
+   * page skips this read entirely when the kanban view is showing.
+   */
   if (error) {
     console.error("getLeadRows error:", error);
-    return { rows: [] as LeadRow[], totalCount: 0 };
+    return { rows: [] as LeadRow[], totalCount: 0, failed: true };
   }
 
   const rows: LeadRow[] = ((data ?? []) as unknown as LeadListRow[]).map((r) => ({

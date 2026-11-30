@@ -155,7 +155,7 @@ export const NAV_SECTIONS: NavSection[] = [
         href: "/admin/audit-logs",
         icon: ScrollText,
         status: "soon",
-        note: "Arrives with Production Hardening",
+        note: "Arrives after the first production release",
       },
     ],
   },

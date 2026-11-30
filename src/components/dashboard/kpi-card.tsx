@@ -15,6 +15,7 @@ import {
 import { motion, useReducedMotion } from "motion/react";
 
 import { useCountUp } from "@/src/hooks/use-count-up";
+import type { ChangeKind } from "@/src/lib/types/dashboard";
 import { Card } from "@/src/components/ui/card";
 import { cn } from "@/src/lib/utils/cn";
 
@@ -23,8 +24,22 @@ interface KpiCardProps {
   label: string;
   value: number;
   prefix?: string;
-  change: number;
+  /** Null means there is nothing to compare against, so no pill is drawn. */
+  change: number | null;
+  /**
+   * Whether `change` is a percentage or a count of things.
+   *
+   * This card used to render `{Math.abs(change)}%` unconditionally, while the
+   * Available Cars KPI passed inventory.totalChange — cars added today minus
+   * yesterday. Two new cars displayed as "2%". MetricCard had already solved
+   * this with `changeIsPercentage`; the dashboard card had not.
+   */
+  changeKind?: ChangeKind;
   trend: number[];
+  /** True when the read behind this number failed. No value is shown. */
+  failed?: boolean;
+  /** False when the number was computed from a capped result. */
+  complete?: boolean;
 
   /**
    * Example:
@@ -113,14 +128,17 @@ export function KpiCard({
   value,
   prefix = "",
   change,
+  changeKind = "percent",
   trend,
+  failed = false,
+  complete = true,
   comparisonLabel = "vs last month",
 }: KpiCardProps) {
-  const animatedValue = useCountUp(value);
+  const animatedValue = useCountUp(failed ? 0 : value);
 
   const reduceMotion = useReducedMotion();
 
-  const isPositive = change >= 0;
+  const isPositive = (change ?? 0) >= 0;
 
   const config = visualMap[id] ?? fallbackConfig;
 
@@ -201,11 +219,27 @@ export function KpiCard({
 
               {/* Value */}
 
-              <p className="text-text-primary mt-2 truncate text-[30px] leading-none font-semibold tracking-[-0.035em] tabular-nums xl:text-[32px]">
-                {prefix && <span className="text-text-muted mr-1 text-[20px] font-medium">{prefix}</span>}
+              {failed ? (
+                /*
+                 * An em dash, not a zero.
+                 *
+                 * The whole reason this prop exists: a failed read used to
+                 * arrive here as 0 and render as a confident "AED 0". The
+                 * figure is withheld and the reason sits underneath.
+                 */
+                <p
+                  className="text-text-muted mt-2 text-[30px] leading-none font-semibold tabular-nums xl:text-[32px]"
+                  aria-label={`${label} is unavailable`}
+                >
+                  —
+                </p>
+              ) : (
+                <p className="text-text-primary mt-2 truncate text-[30px] leading-none font-semibold tracking-[-0.035em] tabular-nums xl:text-[32px]">
+                  {prefix && <span className="text-text-muted mr-1 text-[20px] font-medium">{prefix}</span>}
 
-                {Math.round(animatedValue).toLocaleString()}
-              </p>
+                  {Math.round(animatedValue).toLocaleString()}
+                </p>
+              )}
             </div>
 
             {/* Icon container */}
@@ -246,7 +280,17 @@ export function KpiCard({
           --------------------------------------------------- */}
 
           <div className="relative z-20 mt-4 flex items-center gap-2 px-5">
-            <span
+            {failed ? (
+              <span role="alert" className="text-danger truncate text-[11px] font-semibold">
+                Couldn&apos;t be loaded — refresh to try again
+              </span>
+            ) : change === null ? (
+              /* No previous period to compare against. Saying so beats
+                 inventing "+100%" against a zero baseline. */
+              <span className="text-text-subtle truncate text-[11px]">No previous period to compare</span>
+            ) : (
+              <>
+                <span
               className={cn(
                 [
                   "inline-flex",
@@ -266,15 +310,22 @@ export function KpiCard({
                   : ["border-danger/15", "bg-danger/8", "text-danger"],
               )}
             >
-              {isPositive ? (
-                <ArrowUpRight className="size-3.5" aria-hidden="true" />
-              ) : (
-                <ArrowDownRight className="size-3.5" aria-hidden="true" />
-              )}
-              {Math.abs(change)}%
-            </span>
+                  {isPositive ? (
+                    <ArrowUpRight className="size-3.5" aria-hidden="true" />
+                  ) : (
+                    <ArrowDownRight className="size-3.5" aria-hidden="true" />
+                  )}
+                  {/* The % appears only when the figure is one. */}
+                  {changeKind === "percent"
+                    ? `${Math.abs(change)}%`
+                    : Math.abs(change).toLocaleString()}
+                </span>
 
-            <span className="text-text-subtle truncate text-[11px]">{comparisonLabel}</span>
+                <span className="text-text-subtle truncate text-[11px]">
+                  {complete ? comparisonLabel : `${comparisonLabel} · partial`}
+                </span>
+              </>
+            )}
           </div>
 
           {/* ---------------------------------------------------

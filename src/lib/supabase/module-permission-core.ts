@@ -26,10 +26,16 @@
 | admin client satisfy it.
 */
 export interface ModuleSupabaseClient {
-  rpc(fn: string, args?: Record<string, unknown>): PromiseLike<{ data: unknown; error: { message: string } | null }>;
+  rpc(
+    fn: string,
+    args?: Record<string, unknown>,
+  ): PromiseLike<{ data: unknown; error: { message: string } | null }>;
   from(table: string): {
     select(columns: string): {
-      eq(column: string, value: unknown): {
+      eq(
+        column: string,
+        value: unknown,
+      ): {
         single(): PromiseLike<{ data: unknown; error: { message: string } | null }>;
         maybeSingle(): PromiseLike<{ data: unknown; error: { message: string } | null }>;
       };
@@ -93,7 +99,11 @@ export async function decideModulePermission(
 
     // The key is missing from this user's set. Two very different reasons:
     // they are not allowed, or sql/17 has not run. Ask which.
-    const { data: exists } = await supabase.from("app_permissions").select("key").eq("key", key).maybeSingle();
+    const { data: exists } = await supabase
+      .from("app_permissions")
+      .select("key")
+      .eq("key", key)
+      .maybeSingle();
 
     if (exists) return { allowed: false, error: deniedMessage };
 
@@ -107,7 +117,7 @@ export async function decideModulePermission(
   }
 
   // Fallback: the pre-Sprint-11 behaviour, unchanged.
-  const { data: profile } = await supabase.from("profiles").select("roles(name)").eq("id", userId).single();
+  const { data: profile } = await supabase.from("profiles").select("roles!profiles_role_id_fkey(name)").eq("id", userId).single();
   const roleName = (profile as { roles?: { name: string } | null } | null)?.roles?.name;
 
   if (!roleName || !legacyRoles.includes(roleName)) {

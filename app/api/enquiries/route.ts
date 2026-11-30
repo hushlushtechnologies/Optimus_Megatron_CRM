@@ -1,3 +1,11 @@
+/*
+ * public-route: the customer-facing website posts enquiries here, so it must
+ * accept unauthenticated requests. Guarded by an origin allowlist (no
+ * wildcard), a honeypot field, a submit-timing check, a salted IP hash and a
+ * rate limit inside the database function. It writes through one
+ * security-definer function with a narrow parameter surface and accepts no
+ * status or assignment input.
+ */
 import { createHash } from "crypto";
 import { after, NextRequest, NextResponse } from "next/server";
 
