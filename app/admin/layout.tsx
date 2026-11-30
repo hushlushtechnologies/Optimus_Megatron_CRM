@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
 import { AdminShell } from "@/src/components/layout/admin-shell";
+import { Button } from "@/src/components/ui/button";
+import { logout } from "@/app/admin/log-out-actions";
 import { currentStaffGate } from "@/src/lib/supabase/staff-permissions";
 import type { StaffGateState } from "@/src/lib/utils/staff-gate";
 
@@ -29,6 +31,10 @@ import type { StaffGateState } from "@/src/lib/utils/staff-gate";
 */
 
 const GATE_MESSAGES: Record<Exclude<StaffGateState, "ok" | "signed-out">, { title: string; body: string }> = {
+  "read-failed": {
+    title: "We couldn't check your access just now",
+    body: "Your staff record couldn't be read — this is a problem on our side, not with your account. Refresh the page to try again. If it keeps happening, the server log has the reason.",
+  },
   "no-profile": {
     title: "This account isn't set up for the admin area",
     body: "It has signed in, but there is no staff record attached to it. An administrator needs to invite you from the staff list.",
@@ -59,11 +65,37 @@ export default async function AdminLayout({ children }: { children: React.ReactN
   if (gate.state !== "ok") {
     const message = GATE_MESSAGES[gate.state];
 
+    /*
+     * A way out. Added 30 November, because this screen was a dead end.
+     *
+     * Every gate state landed a person on a message with no button, no link
+     * and no sign-out — so somebody suspended, or whose profile could not be
+     * read, could not even switch accounts without clearing cookies by hand.
+     * The sign-out action already existed and three other components used it;
+     * the one screen where a person is actually stuck did not.
+     *
+     * A plain form posting a server action, so this stays a Server Component
+     * and the button works with no JavaScript.
+     */
     return (
       <div className="flex min-h-dvh items-center justify-center p-6">
-        <div role="alert" className="surface-card max-w-md p-6 text-center">
-          <p className="text-body text-text-primary font-medium">{message.title}</p>
-          <p className="text-body-sm text-text-muted mt-1">{message.body}</p>
+        <div className="surface-card max-w-md p-6 text-center">
+          <div role="alert">
+            <p className="text-body text-text-primary font-medium">{message.title}</p>
+            <p className="text-body-sm text-text-muted mt-1">{message.body}</p>
+          </div>
+
+          <form action={logout} className="mt-5">
+            <Button type="submit" variant="secondary" size="sm">
+              Sign out
+            </Button>
+          </form>
+
+          {gate.email && (
+            <p className="text-body-sm text-text-subtle mt-3">
+              Signed in as {gate.email}
+            </p>
+          )}
         </div>
       </div>
     );

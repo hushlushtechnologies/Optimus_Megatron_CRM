@@ -14,6 +14,9 @@ import type { LeadAssignmentHistoryEntry } from "@/src/lib/supabase/lead-detail-
 // TYPES
 // =========================================================
 
+type HistoryState =
+  { kind: "loading" } | { kind: "failed" } | { kind: "loaded"; entries: LeadAssignmentHistoryEntry[] };
+
 interface AssignmentHistoryDialogProps {
   isOpen: boolean;
   onClose: () => void;
@@ -29,11 +32,19 @@ export function AssignmentHistoryDialog({ isOpen, onClose, leadId }: AssignmentH
   // STATE
   // =======================================================
 
-  // null = loading
-  // [] = loaded, no history
-  // [...] = loaded history entries
-
-  const [entries, setEntries] = useState<LeadAssignmentHistoryEntry[] | null>(null);
+  /*
+   * Four states, not three.
+   *
+   * This used `null` for loading and `[]` for "loaded, no history", which left
+   * failure with nowhere to go — so the catch handler below set `[]` with the
+   * comment "Prevent the dialog from loading indefinitely", and a failed read
+   * rendered "No reassignments yet — this lead's staff hasn't changed."
+   *
+   * A lead always has at least its first assignment, so that sentence is never
+   * true. It was a confident statement about the lead's history produced by a
+   * request that never completed.
+   */
+  const [state, setState] = useState<HistoryState>({ kind: "loading" });
 
   // =======================================================
   // LOAD ASSIGNMENT HISTORY
@@ -48,7 +59,7 @@ export function AssignmentHistoryDialog({ isOpen, onClose, leadId }: AssignmentH
 
     // Reset loading state whenever the dialog opens.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setEntries(null);
+    setState({ kind: "loading" });
 
     getLeadAssignmentHistoryAction(leadId)
       .then((result) => {
@@ -56,7 +67,9 @@ export function AssignmentHistoryDialog({ isOpen, onClose, leadId }: AssignmentH
           return;
         }
 
-        setEntries(result);
+        /* The action returns null when the read failed — see
+           getLeadAssignmentHistory(). Not an empty history. */
+        setState(result === null ? { kind: "failed" } : { kind: "loaded", entries: result });
       })
       .catch((error: unknown) => {
         console.error("Unable to load lead assignment history:", error);
@@ -65,8 +78,9 @@ export function AssignmentHistoryDialog({ isOpen, onClose, leadId }: AssignmentH
           return;
         }
 
-        // Prevent the dialog from loading indefinitely.
-        setEntries([]);
+        /* A thrown request is a failure too, and it used to land here as an
+           empty history for the same "don't hang the spinner" reason. */
+        setState({ kind: "failed" });
       });
 
     // Ignore responses from outdated requests.
@@ -79,21 +93,27 @@ export function AssignmentHistoryDialog({ isOpen, onClose, leadId }: AssignmentH
   // DERIVED STATE
   // =======================================================
 
-  const isLoading = entries === null;
-
   // =======================================================
   // RENDER
   // =======================================================
 
   return (
     <Modal isOpen={isOpen} onClose={onClose} title="Staff Assignment History">
-      {isLoading ? (
+      {state.kind === "loading" ? (
         // =================================================
         // LOADING STATE
         // =================================================
 
         <p className="text-body-sm text-text-muted">Loading...</p>
-      ) : entries.length === 0 ? (
+      ) : state.kind === "failed" ? (
+        // =================================================
+        // FAILED STATE
+        // =================================================
+
+        <p role="alert" className="text-body-sm text-text-primary">
+          This lead&apos;s assignment history couldn&apos;t be loaded. Close this and try again.
+        </p>
+      ) : state.entries.length === 0 ? (
         // =================================================
         // EMPTY STATE
         // =================================================
@@ -107,7 +127,7 @@ export function AssignmentHistoryDialog({ isOpen, onClose, leadId }: AssignmentH
         // =================================================
 
         <ol className="flex flex-col gap-3">
-          {entries.map((entry) => (
+          {state.entries.map((entry) => (
             <li key={entry.id} className="surface-card p-3">
               {/* ==========================================
                   ASSIGNMENT DETAILS

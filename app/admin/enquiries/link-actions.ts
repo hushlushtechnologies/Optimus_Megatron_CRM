@@ -126,5 +126,17 @@ export async function listEnquiryLinkCandidatesAction(input: unknown): Promise<E
   const enquiry = await enquiryContext(start.supabase, parsed.data.enquiryId);
   if (!enquiry) return [];
 
-  return getEnquiryLinkCandidates(parsed.data.kind, enquiry.customer_id);
+  /*
+   * empty-on-error: this action flattens four different outcomes into an empty
+   * list — no permission, a bad input, no enquiry, and now a failed read — and
+   * the panel that calls it adds `.catch(() => [])` on top. The query layer
+   * reports null correctly; it is collapsed here because the panel has no
+   * state to render the difference in.
+   *
+   * Carrying the distinction to the screen means a discriminated result
+   * through both this action and enquiry-links-panel.tsx. That is recorded in
+   * the Sprint 12 deferred register rather than half-done here, so this
+   * marker is a note of a known gap and not a claim that empty is correct.
+   */
+  return (await getEnquiryLinkCandidates(parsed.data.kind, enquiry.customer_id)) ?? [];
 }

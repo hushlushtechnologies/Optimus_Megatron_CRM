@@ -61,7 +61,7 @@ export async function currentStaffAccess(): Promise<StaffAccess> {
   // the migration has not run and the page says so rather than guessing.
   const { data: profile, error: profileError } = await supabase
     .from("profiles")
-    .select("id, status, role_id, roles(name, rank, protected)")
+    .select("id, status, role_id, roles!profiles_role_id_fkey(name, rank, protected)")
     .eq("id", user.id)
     .single();
 
@@ -78,7 +78,27 @@ export async function currentStaffAccess(): Promise<StaffAccess> {
   const isProtected = isActive && role?.protected === true;
   const myRank = isActive ? (role?.rank ?? null) : null;
 
-  const { data: granted } = await supabase.rpc("get_my_permissions");
+  /*
+   * The error is bound now. It was not, and the consequence was uneven.
+   *
+   * On a failed get_my_permissions() the key set is empty, so `holds()` falls
+   * back to `fallback` — which is true only for a protected role. A Super
+   * Admin therefore kept full access while every other member of staff
+   * silently lost theirs, with nothing logged and `setup.ready` still true.
+   *
+   * It fails SAFE in both directions: nobody gains a permission they do not
+   * hold. But a page full of disabled controls and no explanation is how a
+   * person concludes the product is broken rather than the database.
+   *
+   * Reported through `setup`, which already exists for "something this screen
+   * depends on is not available" and is already rendered.
+   */
+  const { data: granted, error: grantedError } = await supabase.rpc("get_my_permissions");
+
+  if (grantedError) {
+    console.error("currentStaffAccess get_my_permissions error:", grantedError);
+  }
+
   const keys = Array.isArray(granted) ? (granted as string[]) : [];
 
   // Does users.view exist as a key, and does anybody hold it? Two separate
@@ -93,6 +113,15 @@ export async function currentStaffAccess(): Promise<StaffAccess> {
 
   const missing: string[] = [];
   if (!keyRow) missing.push("sql/18-sprint-11-staff-permission-keys.sql");
+
+  /*
+   * A failed permission read is a setup problem from the screen's point of
+   * view: it cannot know what this person may do, so it must not present a
+   * grid of disabled controls as though that were the answer. Named as the
+   * function rather than a file, because nothing needs installing — the call
+   * failed.
+   */
+  if (grantedError) missing.push("get_my_permissions() could not be read");
 
   const nobodyHoldsIt = !keyRow || (grantCount ?? 0) === 0;
   const fallback = nobodyHoldsIt && isProtected;
@@ -167,7 +196,7 @@ export async function currentStaffGate(): Promise<StaffGate> {
 
   const withStatus = await supabase
     .from("profiles")
-    .select("id, full_name, role_id, status, roles(name)")
+    .select("id, full_name, role_id, status, roles!profiles_role_id_fkey(name)")
     .eq("id", user.id)
     .maybeSingle();
 
@@ -183,7 +212,9 @@ export async function currentStaffGate(): Promise<StaffGate> {
   if (withStatus.error) {
     if (!isUndefinedColumnError(withStatus.error)) {
       console.error("currentStaffGate failed:", withStatus.error.message);
-      return { state: "no-profile", fullName: null, roleName: null, email: user.email ?? null };
+      /* read-failed, not no-profile. The query broke; whether a row exists is
+         unknown, so the message must not claim one is missing. */
+      return { state: "read-failed", fullName: null, roleName: null, email: user.email ?? null };
     }
 
     // sql/16 has not run. Read what does exist and treat status as active.
@@ -191,13 +222,13 @@ export async function currentStaffGate(): Promise<StaffGate> {
 
     const fallback = await supabase
       .from("profiles")
-      .select("id, full_name, role_id, roles(name)")
+      .select("id, full_name, role_id, roles!profiles_role_id_fkey(name)")
       .eq("id", user.id)
       .maybeSingle();
 
     if (fallback.error) {
       console.error("currentStaffGate fallback failed:", fallback.error.message);
-      return { state: "no-profile", fullName: null, roleName: null, email: user.email ?? null };
+      return { state: "read-failed", fullName: null, roleName: null, email: user.email ?? null };
     }
 
     row = fallback.data as unknown as typeof row;

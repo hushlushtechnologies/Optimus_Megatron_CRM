@@ -1,4 +1,6 @@
 import { createClient } from "@/src/lib/supabase/server";
+import { TREND_DAYS, dubaiDaysAgo, trailingDubaiDays } from "@/src/lib/utils/dashboard-time";
+import { dubaiDateOf } from "@/src/lib/utils/report-time";
 import type { InventoryFilters } from "@/src/lib/utils/inventory-filters";
 
 export interface InventoryCarRow {
@@ -53,8 +55,24 @@ export interface InventoryMetrics {
   sold: number;
   comingSoon: number;
   draft: number;
+  /**
+   * Cars added today minus cars added yesterday. **A count, not a
+   * percentage** — pass it to MetricCard without `changeIsPercentage`.
+   */
   totalChange: number;
   totalTrend: number[];
+  /**
+   * True when one of these reads failed, so every figure above is a zero that
+   * means nothing.
+   *
+   * Added in Sprint 12. This function discarded both of its errors —
+   * `const { data: statuses } = await …` with no check — so a failed status
+   * lookup made every findStatusId undefined, every count fall through to
+   * `{ count: 0 }`, and the function return a complete set of zeros. The
+   * dashboard then showed "0 Available Cars" and the inventory page showed six
+   * zero cards, both presented as fact.
+   */
+  failed: boolean;
 }
 
 const SORT_MAP: Record<string, { column: string; ascending: boolean }> = {
@@ -72,7 +90,26 @@ const SORT_MAP: Record<string, { column: string; ascending: boolean }> = {
 export async function getInventoryMetrics(): Promise<InventoryMetrics> {
   const supabase = await createClient();
 
-  const { data: statuses } = await supabase.from("vehicle_statuses").select("id, slug, category");
+  const empty: InventoryMetrics = {
+    total: 0,
+    available: 0,
+    reserved: 0,
+    sold: 0,
+    comingSoon: 0,
+    draft: 0,
+    totalChange: 0,
+    totalTrend: [],
+    failed: true,
+  };
+
+  const { data: statuses, error: statusError } = await supabase
+    .from("vehicle_statuses")
+    .select("id, slug, category");
+
+  if (statusError || !statuses) {
+    console.error("getInventoryMetrics statuses error:", statusError);
+    return empty;
+  }
 
   const findStatusId = (category: string, slug: string) =>
     statuses?.find((s) => s.category === category && s.slug === slug)?.id;
@@ -83,6 +120,12 @@ export async function getInventoryMetrics(): Promise<InventoryMetrics> {
   const comingSoonId = findStatusId("availability", "coming-soon");
   const draftId = findStatusId("publishing", "draft");
 
+  /*
+   * A status that is not configured is a real zero — there are no cars in a
+   * status that does not exist. A status whose count query *fails* is not,
+   * which is why the fallback carries `error: null` explicitly and the results
+   * are checked below.
+   */
   const countFor = (statusId: string | undefined, column: string) =>
     statusId
       ? supabase
@@ -90,7 +133,7 @@ export async function getInventoryMetrics(): Promise<InventoryMetrics> {
           .select("*", { count: "exact", head: true })
           .is("archived_at", null)
           .eq(column, statusId)
-      : Promise.resolve({ count: 0 });
+      : Promise.resolve({ count: 0, error: null });
 
   const [totalRes, availableRes, reservedRes, soldRes, comingSoonRes, draftRes] = await Promise.all([
     supabase.from("cars").select("*", { count: "exact", head: true }).is("archived_at", null),
@@ -101,24 +144,48 @@ export async function getInventoryMetrics(): Promise<InventoryMetrics> {
     countFor(draftId, "publishing_status_id"),
   ]);
 
-  const sevenDaysAgo = new Date();
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 6);
-  sevenDaysAgo.setHours(0, 0, 0, 0);
+  const countResults = [totalRes, availableRes, reservedRes, soldRes, comingSoonRes, draftRes];
+  const countFailure = countResults.find((result) => "error" in result && result.error);
 
-  const { data: recentCars } = await supabase
+  if (countFailure) {
+    console.error("getInventoryMetrics count error:", (countFailure as { error: unknown }).error);
+    return empty;
+  }
+
+  /*
+   * The sparkline, in Dubai days.
+   *
+   * This used setHours(0,0,0,0) and toDateString(), both of which are the
+   * *server's* calendar day. On Vercel that is UTC, so between midnight and
+   * 04:00 Dubai the "today" bucket was still yesterday and a car added this
+   * morning landed in the wrong column. trailingDubaiDays returns plain
+   * YYYY-MM-DD keys so each row is bucketed by string comparison rather than
+   * by building a Date and asking it for a local day.
+   */
+  const days = trailingDubaiDays();
+
+  const { data: recentCars, error: recentError } = await supabase
     .from("cars")
     .select("created_at")
     .is("archived_at", null)
-    .gte("created_at", sevenDaysAgo.toISOString());
+    .gte("created_at", dubaiDaysAgo(TREND_DAYS - 1).fromIso);
 
-  const totalTrend = Array.from({ length: 7 }, (_, i) => {
-    const day = new Date(sevenDaysAgo);
-    day.setDate(day.getDate() + i);
-    const dayKey = day.toDateString();
-    return (recentCars ?? []).filter((c) => new Date(c.created_at).toDateString() === dayKey).length;
-  });
+  if (recentError) {
+    console.error("getInventoryMetrics recent cars error:", recentError);
+    return empty;
+  }
 
-  const totalChange = (totalTrend[6] ?? 0) - (totalTrend[5] ?? 0);
+  const addedPerDay = new Map<string, number>(days.map((day) => [day, 0]));
+
+  for (const car of (recentCars ?? []) as { created_at: string }[]) {
+    const day = dubaiDateOf(new Date(car.created_at));
+    if (addedPerDay.has(day)) addedPerDay.set(day, (addedPerDay.get(day) ?? 0) + 1);
+  }
+
+  const totalTrend = days.map((day) => addedPerDay.get(day) ?? 0);
+
+  /* Today minus yesterday, as a count of cars. Not a percentage. */
+  const totalChange = (totalTrend[totalTrend.length - 1] ?? 0) - (totalTrend[totalTrend.length - 2] ?? 0);
 
   return {
     total: totalRes.count ?? 0,
@@ -129,6 +196,7 @@ export async function getInventoryMetrics(): Promise<InventoryMetrics> {
     sold: soldRes.count ?? 0,
     comingSoon: comingSoonRes.count ?? 0,
     draft: draftRes.count ?? 0,
+    failed: false,
   };
 }
 
@@ -203,14 +271,23 @@ export async function getInventoryCars({
 
   const { data, error, count } = await query;
 
+  /*
+   * `failed` rather than a bare empty page.
+   *
+   * Returning { rows: [], totalCount: 0 } made an inventory outage look
+   * exactly like an empty showroom — "0 vehicles" with the empty state
+   * underneath it, and nothing anywhere saying the query had broken. The
+   * caller now has to decide which it is.
+   */
   if (error) {
     console.error("getInventoryCars error:", error);
-    return { rows: [] as InventoryCarRow[], totalCount: 0 };
+    return { rows: [] as InventoryCarRow[], totalCount: 0, failed: true };
   }
 
   return {
     rows: (data ?? []) as unknown as InventoryCarRow[],
     totalCount: count ?? 0,
+    failed: false,
   };
 }
 
@@ -328,7 +405,7 @@ export async function getExportRows({
   search,
   archived = false,
   filters = {},
-}: GetExportRowsParams): Promise<ExportRow[]> {
+}: GetExportRowsParams): Promise<ExportRow[] | null> {
   const supabase = await createClient();
 
   let query = supabase.from("cars").select(`
@@ -371,9 +448,21 @@ export async function getExportRows({
   query = query.order("created_at", { ascending: false }).limit(EXPORT_ROW_LIMIT);
 
   const { data, error } = await query;
+  /*
+   * Null, not an empty list.
+   *
+   * The route checks `rows.length === 0` and answers "There is nothing to
+   * export for the current selection." So a failed query did not produce a
+   * short file — it produced that sentence, which is a confident and wrong
+   * explanation. The person retries once, reads it again, and concludes their
+   * filter matched nothing.
+   *
+   * Null lets the route tell the two apart: 400 for genuinely nothing, 500
+   * for could not look.
+   */
   if (error) {
     console.error("getExportRows error:", error);
-    return [];
+    return null;
   }
 
   const rows = (data ?? []) as unknown as ExportRowFromSupabase[];

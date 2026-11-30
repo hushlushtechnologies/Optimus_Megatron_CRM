@@ -156,6 +156,15 @@ export interface SalesExportResult {
   rows: SalesExportRow[];
   total: number;
   truncated: boolean;
+  /**
+   * True when the read failed, so `rows` is meaningless rather than empty.
+   *
+   * `truncated` and `failed` are different facts and the route answers them
+   * differently: truncated means the file is short and says so, failed means
+   * there is no file to build. Without this, an empty `rows` was reported to
+   * the person as "There are no deals to export for that period."
+   */
+  failed: boolean;
 }
 
 /*

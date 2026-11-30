@@ -103,7 +103,7 @@ function toRow(raw: RawRow): EnquiryExportRow {
 /** How many rows one file may hold, so an export can't try to stream the table. */
 export const MAX_EXPORT_ROWS = 2000;
 
-export async function getEnquiryExportRows(request: ExportRequest): Promise<EnquiryExportRow[]> {
+export async function getEnquiryExportRows(request: ExportRequest): Promise<EnquiryExportRow[] | null> {
   const supabase = await createClient();
 
   if (request.scope === "selected") {
@@ -117,7 +117,7 @@ export async function getEnquiryExportRows(request: ExportRequest): Promise<Enqu
 
     if (error) {
       console.error("getEnquiryExportRows(selected) error:", error);
-      return [];
+      return null;
     }
 
     return ((data ?? []) as unknown as RawRow[]).map(toRow);
@@ -136,7 +136,7 @@ export async function getEnquiryExportRows(request: ExportRequest): Promise<Enqu
 
     if (error) {
       console.error("getEnquiryExportRows(type) error:", error);
-      return [];
+      return null;
     }
 
     return ((data ?? []) as unknown as RawRow[]).map(toRow);
@@ -160,7 +160,7 @@ export async function getEnquiryExportRows(request: ExportRequest): Promise<Enqu
 
   if (error) {
     console.error("getEnquiryExportRows(current) error:", error);
-    return [];
+    return null;
   }
 
   return ((data ?? []) as unknown as RawRow[]).map(toRow);

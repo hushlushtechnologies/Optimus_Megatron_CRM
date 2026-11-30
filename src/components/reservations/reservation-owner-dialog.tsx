@@ -39,8 +39,16 @@ interface ReservationOwnerDialogProps {
   reservationId: string;
   currentOwnerId: string | null;
   currentOwnerName: string | null;
-  /** Read on the server. See getAssignableReservationOwners() for why. */
-  assignable: AssignableStaff[];
+  /**
+   * Read on the server. See getAssignableReservationOwners() for why.
+   *
+   * **Null means the read failed**, which is not the same as nobody holding
+   * the permission — and the difference matters, because the empty case below
+   * tells the administrator to go and grant `reservations.request` to a role.
+   * On a failed read that is a confident instruction to fix something that is
+   * very likely already correct.
+   */
+  assignable: AssignableStaff[] | null;
 }
 
 export function ReservationOwnerDialog({
@@ -75,7 +83,8 @@ export function ReservationOwnerDialog({
     });
   }
 
-  const loaded = assignable;
+  const readFailed = assignable === null;
+  const loaded = assignable ?? [];
   const currentIsListed = currentOwnerId !== null && loaded.some((option) => option.id === currentOwnerId);
 
   const choices = [
@@ -107,25 +116,32 @@ export function ReservationOwnerDialog({
           <Button variant="ghost" onClick={onClose} disabled={isPending}>
             Cancel
           </Button>
-          <Button type="submit" form="reservation-owner-form" isLoading={isPending}>
+          <Button
+            type="submit"
+            form="reservation-owner-form"
+            isLoading={isPending}
+            disabled={assignable === null}
+          >
             Hand over
           </Button>
         </>
       }
     >
       <form id="reservation-owner-form" action={submit} className="space-y-4">
-        <Select
-          label="New owner"
-          name="newOwnerId"
-          defaultValue={currentOwnerId ?? ""}
-          options={choices}
-        />
+        <Select label="New owner" name="newOwnerId" defaultValue={currentOwnerId ?? ""} options={choices} />
 
-        {loaded.length === 0 && (
-          <p className="text-text-muted text-[12px]">
-            Nobody currently holds <code className="text-text-primary">reservations.request</code>, so there is
-            nobody to hand this to. Grant it to a role on the roles screen.
+        {readFailed ? (
+          <p role="alert" className="text-danger text-[12px]">
+            The list of people who can own a reservation couldn&apos;t be loaded, so this can&apos;t be handed
+            over right now. Close this and try again.
           </p>
+        ) : (
+          loaded.length === 0 && (
+            <p className="text-text-muted text-[12px]">
+              Nobody currently holds <code className="text-text-primary">reservations.request</code>, so there
+              is nobody to hand this to. Grant it to a role on the roles screen.
+            </p>
+          )
         )}
 
         {currentOwnerId && !currentIsListed && (

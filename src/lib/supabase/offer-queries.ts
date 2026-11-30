@@ -150,10 +150,7 @@ export async function getOfferList(input: {
 }): Promise<OfferListResult | null> {
   const supabase = await createClient();
 
-  let query = supabase
-    .from("promotions")
-    .select(LIST_COLUMNS, { count: "exact" })
-    .is("archived_at", null);
+  let query = supabase.from("promotions").select(LIST_COLUMNS, { count: "exact" }).is("archived_at", null);
 
   /* ---- Tab ---- */
 
@@ -201,7 +198,10 @@ export async function getOfferList(input: {
   }
 
   const raw = (data ?? []) as unknown as RawOffer[];
-  const nameOf = await resolveNames(supabase, raw.map((row) => row.created_by));
+  const nameOf = await resolveNames(
+    supabase,
+    raw.map((row) => row.created_by),
+  );
 
   return {
     rows: raw.map((row) => toRow(row, nameOf)),
@@ -227,10 +227,7 @@ export async function getOfferSummary(): Promise<OfferSummary | null> {
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
 
   const countOf = (status: PromotionStatus | null) => {
-    let q = supabase
-      .from("promotions")
-      .select("id", { count: "exact", head: true })
-      .is("archived_at", null);
+    let q = supabase.from("promotions").select("id", { count: "exact", head: true }).is("archived_at", null);
 
     if (status) q = q.eq("status", status);
     return q;
@@ -256,10 +253,7 @@ export async function getOfferSummary(): Promise<OfferSummary | null> {
       .from("customer_offer_assignments")
       .select("id", { count: "exact", head: true })
       .eq("status", "active"),
-    supabase
-      .from("offer_redemptions")
-      .select("id", { count: "exact", head: true })
-      .eq("status", "applied"),
+    supabase.from("offer_redemptions").select("id", { count: "exact", head: true }).eq("status", "applied"),
     supabase
       .from("promotions")
       .select(LIST_COLUMNS)
@@ -296,17 +290,14 @@ export async function getOfferSummary(): Promise<OfferSummary | null> {
     ...((justEnded.data ?? []) as unknown as RawOffer[]),
   ];
 
-  const nameOf = await resolveNames(supabase, allRaw.map((row) => row.created_by));
+  const nameOf = await resolveNames(
+    supabase,
+    allRaw.map((row) => row.created_by),
+  );
 
-  const currentlyActive = ((runningNow.data ?? []) as unknown as RawOffer[]).map((row) =>
-    toRow(row, nameOf),
-  );
-  const scheduledNext = ((startingNext.data ?? []) as unknown as RawOffer[]).map((row) =>
-    toRow(row, nameOf),
-  );
-  const recentlyExpired = ((justEnded.data ?? []) as unknown as RawOffer[]).map((row) =>
-    toRow(row, nameOf),
-  );
+  const currentlyActive = ((runningNow.data ?? []) as unknown as RawOffer[]).map((row) => toRow(row, nameOf));
+  const scheduledNext = ((startingNext.data ?? []) as unknown as RawOffer[]).map((row) => toRow(row, nameOf));
+  const recentlyExpired = ((justEnded.data ?? []) as unknown as RawOffer[]).map((row) => toRow(row, nameOf));
 
   /* ---- What needs a look, and why ---- */
 
@@ -517,9 +508,7 @@ export async function countTargetedVehicles(
     byColumn.set(column, list);
   }
 
-  const clauses = [...byColumn.entries()].map(
-    ([column, ids]) => `${column}.in.(${ids.join(",")})`,
-  );
+  const clauses = [...byColumn.entries()].map(([column, ids]) => `${column}.in.(${ids.join(",")})`);
 
   if (clauses.length === 0) return { total, matched: 0 };
 
@@ -555,7 +544,7 @@ export interface TargetCarOption {
   year: number | null;
 }
 
-export async function searchCarsForTargeting(term: string): Promise<TargetCarOption[]> {
+export async function searchCarsForTargeting(term: string): Promise<TargetCarOption[] | null> {
   const trimmed = term.trim();
 
   /* Two characters, because one letter matches most of the stock list. */
@@ -573,9 +562,12 @@ export async function searchCarsForTargeting(term: string): Promise<TargetCarOpt
     .order("display_title")
     .limit(20);
 
+  /* Null, not []. "No matches" is a statement about inventory or the customer
+     book; a failed search must not make one. The calling action already has an
+     `error` field, so this costs nothing to report. */
   if (error) {
     console.error("searchCarsForTargeting error:", error);
-    return [];
+    return null;
   }
 
   return (data ?? []).map((row) => {
@@ -696,72 +688,61 @@ async function targetNames(
 export async function getOfferDetail(id: string): Promise<OfferDetail | null> {
   const supabase = await createClient();
 
-  const [
-    promotion,
-    targets,
-    rules,
-    assignments,
-    codes,
-    redemptions,
-    statusHistory,
-    activity,
-  ] = await Promise.all([
-    supabase.from("promotions").select(DETAIL_COLUMNS).eq("id", id).maybeSingle(),
+  const [promotion, targets, rules, assignments, codes, redemptions, statusHistory, activity] =
+    await Promise.all([
+      supabase.from("promotions").select(DETAIL_COLUMNS).eq("id", id).maybeSingle(),
 
-    supabase
-      .from("promotion_targets")
-      .select("id, target_kind, target_id")
-      .eq("promotion_id", id),
+      supabase.from("promotion_targets").select("id, target_kind, target_id").eq("promotion_id", id),
 
-    supabase
-      .from("promotion_eligibility_rules")
-      .select("id, rule_kind, operator, value")
-      .eq("promotion_id", id)
-      .order("created_at"),
+      supabase
+        .from("promotion_eligibility_rules")
+        .select("id, rule_kind, operator, value")
+        .eq("promotion_id", id)
+        .order("created_at"),
 
-    supabase
-      .from("customer_offer_assignments")
-      .select(
-        `id, customer_id, car_id, valid_from, valid_to, discount_override_fils,
+      supabase
+        .from("customer_offer_assignments")
+        .select(
+          `id, customer_id, car_id, valid_from, valid_to, discount_override_fils,
          status, notes, assigned_by, created_at,
          customer:customer_profiles(full_name, customer_number, lifecycle_status),
          car:cars(display_title)`,
-      )
-      .eq("promotion_id", id)
-      .order("created_at", { ascending: false }),
+        )
+        .eq("promotion_id", id)
+        .order("created_at", { ascending: false }),
 
-    supabase
-      .from("promotion_codes")
-      .select("id, code, usage_limit, per_customer_limit, used_count, is_active, created_by, created_at")
-      .eq("promotion_id", id)
-      .order("created_at", { ascending: false }),
+      supabase
+        .from("promotion_codes")
+        .select("id, code, usage_limit, per_customer_limit, used_count, is_active, created_by, created_at")
+        .eq("promotion_id", id)
+        .order("created_at", { ascending: false }),
 
-    supabase
-      .from("offer_redemptions")
-      .select(
-        `id, customer_id, deal_id, code_id, discount_fils, status,
+      supabase
+        .from("offer_redemptions")
+        .select(
+          `id, customer_id, deal_id, code_id, discount_fils, status,
          reversed_at, reversal_reason, redeemed_by, redeemed_at, terms,
          customer:customer_profiles(full_name, customer_number),
          code:promotion_codes(code)`,
-      )
-      .eq("promotion_id", id)
-      .order("redeemed_at", { ascending: false })
-      .limit(200),
+        )
+        .eq("promotion_id", id)
+        .order("redeemed_at", { ascending: false })
+        .limit(200),
 
-    supabase
-      .from("promotion_status_history")
-      .select("id, old_status, new_status, reason, changed_by, changed_at")
-      .eq("promotion_id", id)
-      .order("changed_at", { ascending: false })
-      .limit(100),
+      supabase
+        .from("promotion_status_history")
+        .select("id, old_status, new_status, reason, changed_by, changed_at")
+        .eq("promotion_id", id)
+        .order("changed_at", { ascending: false })
+        .limit(100),
 
-    supabase
-      .from("promotion_activity")
-      .select("id, activity_type, field_name, old_value, new_value, description, changed_by, changed_at")
-      .eq("promotion_id", id)
-      .order("changed_at", { ascending: false })
-      .limit(200),
-  ]);
+      supabase
+        .from("promotion_activity")
+        .select("id, activity_type, field_name, old_value, new_value, description, changed_by, changed_at")
+        .eq("promotion_id", id)
+        .order("changed_at", { ascending: false })
+        .limit(200),
+    ]);
 
   if (promotion.error || !promotion.data) {
     if (promotion.error) console.error("getOfferDetail error:", promotion.error);
@@ -856,9 +837,11 @@ export async function getOfferDetail(id: string): Promise<OfferDetail | null> {
     })),
 
     assignments: ((assignments.data ?? []) as unknown as Record<string, unknown>[]).map((row) => {
-      const customer = row.customer as
-        | { full_name: string | null; customer_number: string | null; lifecycle_status: string | null }
-        | null;
+      const customer = row.customer as {
+        full_name: string | null;
+        customer_number: string | null;
+        lifecycle_status: string | null;
+      } | null;
       const car = row.car as { display_title: string | null } | null;
 
       return {
@@ -891,9 +874,7 @@ export async function getOfferDetail(id: string): Promise<OfferDetail | null> {
     })),
 
     redemptions: redemptionRows.map((row) => {
-      const customer = row.customer as
-        | { full_name: string | null; customer_number: string | null }
-        | null;
+      const customer = row.customer as { full_name: string | null; customer_number: string | null } | null;
       const code = row.code as { code: string | null } | null;
 
       return {
@@ -953,7 +934,7 @@ export interface AssignCustomerOption {
   lifecycleStatus: string | null;
 }
 
-export async function searchCustomersForAssignment(term: string): Promise<AssignCustomerOption[]> {
+export async function searchCustomersForAssignment(term: string): Promise<AssignCustomerOption[] | null> {
   const trimmed = term.trim();
   if (trimmed.length < 2) return [];
 
@@ -969,9 +950,12 @@ export async function searchCustomersForAssignment(term: string): Promise<Assign
     .order("full_name")
     .limit(20);
 
+  /* Null, not []. "No matches" is a statement about inventory or the customer
+     book; a failed search must not make one. The calling action already has an
+     `error` field, so this costs nothing to report. */
   if (error) {
     console.error("searchCustomersForAssignment error:", error);
-    return [];
+    return null;
   }
 
   return ((data ?? []) as Record<string, unknown>[]).map((row) => ({

@@ -2,7 +2,12 @@ import "server-only";
 
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { createClient } from "@/src/lib/supabase/server";
-import { isStaffStatus, type StaffMember, type StaffRoleOption, type StaffStatus } from "@/src/lib/types/staff";
+import {
+  isStaffStatus,
+  type StaffMember,
+  type StaffRoleOption,
+  type StaffStatus,
+} from "@/src/lib/types/staff";
 
 /*
 | Reading the staff list.
@@ -67,15 +72,16 @@ interface ProfileRow {
 export async function getStaffList(): Promise<StaffListResult> {
   const supabase = await createClient();
 
-  const [{ data: profileRows, error: profileError }, { data: roleRows, error: roleError }] = await Promise.all([
-    supabase
-      .from("profiles")
-      .select(
-        "id, staff_code, full_name, avatar_url, role_id, status, phone, department, job_title, invited_at, activated_at, updated_at, roles(name, rank, protected)",
-      )
-      .order("full_name", { ascending: true }),
-    supabase.from("roles").select("id, name, rank, protected").order("rank", { ascending: true }),
-  ]);
+  const [{ data: profileRows, error: profileError }, { data: roleRows, error: roleError }] =
+    await Promise.all([
+      supabase
+        .from("profiles")
+        .select(
+          "id, staff_code, full_name, avatar_url, role_id, status, phone, department, job_title, invited_at, activated_at, updated_at, roles!profiles_role_id_fkey(name, rank, protected)",
+        )
+        .order("full_name", { ascending: true }),
+      supabase.from("roles").select("id, name, rank, protected").order("rank", { ascending: true }),
+    ]);
 
   if (profileError || roleError) {
     console.error("getStaffList failed:", profileError?.message ?? roleError?.message);
@@ -123,9 +129,9 @@ export async function getStaffList(): Promise<StaffListResult> {
     };
   });
 
-  const departments = [...new Set(staff.map((m) => m.department).filter((d): d is string => !!d?.trim()))].sort(
-    (a, b) => a.localeCompare(b),
-  );
+  const departments = [
+    ...new Set(staff.map((m) => m.department).filter((d): d is string => !!d?.trim())),
+  ].sort((a, b) => a.localeCompare(b));
 
   return { staff, roles, departments, readFailed: false, failureHint: null };
 }

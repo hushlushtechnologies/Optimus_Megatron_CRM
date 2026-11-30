@@ -1,3 +1,8 @@
+/*
+ * public-route: invitation acceptance, authenticated by the token in the URL
+ * rather than by a session — the person has no account yet. The token is
+ * stored only as a hash (sql/16), is single-use, and expires.
+ */
 import Link from "next/link";
 
 import { AlertCircle, Clock, ShieldX } from "lucide-react";

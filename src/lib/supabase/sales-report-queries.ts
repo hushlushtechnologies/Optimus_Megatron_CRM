@@ -591,9 +591,18 @@ export async function getSalesExportRows(range: ReportRange): Promise<SalesExpor
 
   const { data, error, count } = await query;
 
+  /*
+   * `failed`, like getSalesDealRows fifty lines below already does.
+   *
+   * The pattern existed in this very file and this function did not use it.
+   * The export route checks `result.rows.length === 0` and answers "There are
+   * no deals to export for that period." — so a failed query reported itself
+   * as an empty period, on the one export where that reading is a statement
+   * about the month's revenue.
+   */
   if (error) {
     console.error("getSalesExportRows error:", error);
-    return { rows: [], total: 0, truncated: false };
+    return { rows: [], total: 0, truncated: false, failed: true };
   }
 
   const rows = ((data ?? []) as unknown as Record<string, Numeric | string>[]).map(
@@ -612,7 +621,7 @@ export async function getSalesExportRows(range: ReportRange): Promise<SalesExpor
 
   const total = count ?? rows.length;
 
-  return { rows, total, truncated: total > rows.length };
+  return { rows, total, truncated: total > rows.length, failed: false };
 }
 
 /* =========================================================

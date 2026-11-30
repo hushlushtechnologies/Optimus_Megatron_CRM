@@ -104,7 +104,7 @@ export async function getEnquiryLinks(enquiry: EnquiryListRow): Promise<EnquiryL
 export async function getEnquiryLinkCandidates(
   kind: EnquiryLinkKind,
   customerId: string | null,
-): Promise<EnquiryLinkedRecord[]> {
+): Promise<EnquiryLinkedRecord[] | null> {
   if (!customerId) return [];
 
   const supabase = await createClient();
@@ -117,9 +117,11 @@ export async function getEnquiryLinkCandidates(
     .order(spec.dateColumn, { ascending: false })
     .limit(50);
 
+  /* Null, not []. "Nothing to link" is a statement about this customer's
+     records; a failed read must not make one. */
   if (error) {
     console.error(`getEnquiryLinkCandidates(${kind}) error:`, error);
-    return [];
+    return null;
   }
 
   return ((data ?? []) as unknown as RawRow[]).map((row) => flatten(kind, row));

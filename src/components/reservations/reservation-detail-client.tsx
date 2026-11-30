@@ -41,7 +41,7 @@ interface ReservationDetailClientProps {
   separateVerifier: boolean | null;
   documents: SalesDocumentItem[] | null;
   /** Active staff who may own a reservation, read on the server. */
-  assignableOwners: AssignableStaff[];
+  assignableOwners: AssignableStaff[] | null;
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {

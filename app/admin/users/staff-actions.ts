@@ -3,7 +3,12 @@
 import { revalidatePath } from "next/cache";
 
 import { createAdminClient } from "@/src/lib/supabase/admin";
+import {
+  blockStaffAuthAccount,
+  unblockStaffAuthAccount,
+} from "@/src/lib/supabase/staff-auth-admin";
 import { recordStaffAuditEvent } from "@/src/lib/supabase/staff-audit";
+import { notifyStaffAdministrators } from "@/src/lib/notifications/staff-notifications";
 import { currentStaffAccess } from "@/src/lib/supabase/staff-permissions";
 import { changeStaffRoleSchema, changeStaffStatusSchema, editStaffSchema } from "@/src/lib/validation/staff";
 
@@ -125,7 +130,7 @@ export async function updateStaffDetails(formData: FormData): Promise<StaffActio
   */
   const { data: targetRow } = await admin
     .from("profiles")
-    .select("id, roles(rank)")
+    .select("id, roles!profiles_role_id_fkey(rank)")
     .eq("id", input.profileId)
     .maybeSingle();
 
@@ -203,7 +208,7 @@ export async function changeStaffRole(formData: FormData): Promise<StaffActionRe
   // Read the names before the change, so the audit line says what happened
   // rather than what is now true.
   const [{ data: beforeRow }, { data: roleRow }] = await Promise.all([
-    admin.from("profiles").select("full_name, roles(name)").eq("id", input.profileId).maybeSingle(),
+    admin.from("profiles").select("full_name, roles!profiles_role_id_fkey(name)").eq("id", input.profileId).maybeSingle(),
     admin.from("roles").select("name").eq("id", input.roleId).maybeSingle(),
   ]);
 
@@ -225,6 +230,17 @@ export async function changeStaffRole(formData: FormData): Promise<StaffActionRe
     actorId: access.permissions.selfId,
     summary: `${before?.full_name ?? "A staff member"} moved from ${before?.roles?.name ?? "no role"} to ${toRole}`,
     detail: { from: before?.roles?.name ?? null, to: toRole },
+  });
+
+  // Mandatory: a role change is a privilege change, and one nobody else can
+  // see is not reviewable. See the catalog for why this is not optional.
+  await notifyStaffAdministrators({
+    type: "staff_role_changed",
+    audience: "users.manage",
+    title: `${before?.full_name ?? "A staff member"} is now ${toRole}`,
+    description: input.reason ?? `Previously ${before?.roles?.name ?? "without a role"}.`,
+    actorId: access.permissions.selfId,
+    entityId: input.profileId,
   });
 
   refresh(input.profileId);
@@ -292,6 +308,29 @@ export async function changeStaffStatus(formData: FormData): Promise<StaffAction
 
   if (error) return { error: describeDbError(error) };
 
+  /* ----------------------------------------------------------------
+     Make it bite outside the application too.
+
+     The status change above already stops them at the admin gate, at
+     every server action and in the RLS policies. What it does not do is
+     reach a signed access token they are already holding, which stays
+     valid against the API until it expires.
+
+     So suspending or offboarding also blocks the auth account, and
+     reactivating lifts the block. See staff-auth-admin.ts for exactly
+     what the provider does and does not support — there is no way to
+     revoke an issued token, so the window is stated rather than hidden.
+
+     The status change is NOT rolled back if this fails. Three of the four
+     gates are already closed and rolling back would reopen them; the
+     honest thing is to say which half did not happen.
+  ---------------------------------------------------------------- */
+
+  const authResult =
+    input.status === "active"
+      ? await unblockStaffAuthAccount(input.profileId)
+      : await blockStaffAuthAccount(input.profileId);
+
   const eventType =
     input.status === "suspended"
       ? "staff_suspended"
@@ -310,9 +349,49 @@ export async function changeStaffStatus(formData: FormData): Promise<StaffAction
     profileId: input.profileId,
     actorId: access.permissions.selfId,
     summary: summaries[eventType],
-    detail: { from: before?.status ?? null, to: input.status },
+    detail: {
+      from: before?.status ?? null,
+      to: input.status,
+      sign_in_block: authResult.ok ? "applied" : "failed",
+    },
   });
 
+  /*
+  | Two calls rather than one with a conditional type.
+  |
+  | The event type is written as a literal at each call site on purpose:
+  | test/notification-catalog-test.mts finds sent events by looking for
+  | `type: "..."`, which keeps every event greppable from the place it is
+  | actually sent. A ternary there compiles and type-checks and is invisible
+  | to that check — so the catalog would have promised two notifications the
+  | test could not confirm anything sends.
+  */
+  const who = before?.full_name ?? "A staff member";
+
+  if (input.status === "suspended") {
+    await notifyStaffAdministrators({
+      type: "staff_suspended",
+      audience: "users.manage",
+      title: `${who}'s access has been suspended`,
+      description: input.reason ?? null,
+      actorId: access.permissions.selfId,
+      entityId: input.profileId,
+    });
+  } else if (input.status === "deactivated") {
+    await notifyStaffAdministrators({
+      type: "staff_offboarded",
+      audience: "users.manage",
+      title: `${who} has been offboarded`,
+      description: input.reason ?? null,
+      actorId: access.permissions.selfId,
+      entityId: input.profileId,
+    });
+  }
+
   refresh(input.profileId);
+
+  // Reported as a partial success, not as a failure: the status change stands.
+  if (!authResult.ok) return { error: authResult.error };
+
   return { error: null };
 }

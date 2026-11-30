@@ -34,7 +34,7 @@ export async function getLeadExportRows({
   search,
   archived = false,
   filters = {},
-}: GetLeadExportRowsParams): Promise<LeadExportRow[]> {
+}: GetLeadExportRowsParams): Promise<LeadExportRow[] | null> {
   const supabase = await createClient();
 
   // "Current" uses exactly the same filter definition as the Table and
@@ -53,9 +53,11 @@ export async function getLeadExportRows({
     .order("id", { ascending: true })
     .limit(EXPORT_ROW_LIMIT);
 
+  /* Null, not []. The route answers "There is nothing to export" on an empty
+     list, so a failure used to arrive as that sentence. See getExportRows. */
   if (error) {
     console.error("getLeadExportRows error:", error);
-    return [];
+    return null;
   }
 
   return ((data ?? []) as unknown as LeadListRow[]).map((r) => ({

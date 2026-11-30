@@ -79,16 +79,18 @@ async function readView<T>(
   view: string,
   orderBy?: { column: string; ascending: boolean },
   limit?: number,
-): Promise<T[]> {
+): Promise<T[] | null> {
   const supabase = await createClient();
   let query = supabase.from(view).select("*");
   if (orderBy) query = query.order(orderBy.column, { ascending: orderBy.ascending });
   if (limit) query = query.limit(limit);
 
   const { data, error } = await query;
+  /* Null, not []. Every analytics figure built on this helper would otherwise
+     read as a real zero. */
   if (error) {
     console.error(`readView(${view}) error:`, error);
-    return [];
+    return null;
   }
   return (data ?? []) as unknown as T[];
 }
@@ -128,12 +130,15 @@ export const getStageTransitions = () =>
 
 export async function getLeadOutcomes(): Promise<LeadOutcomes | null> {
   const rows = await readView<LeadOutcomes>("lead_analytics_outcomes");
-  return rows[0] ?? null;
+  /* readView returns null on failure now, so `rows?.[0]` — and the two cases
+     collapse to null here, which is right: this function has always used null
+     for "no figure". */
+  return rows?.[0] ?? null;
 }
 
 // Only days that have at least one lead are returned. Filling the gaps with
 // zeros is a charting concern for whichever UI consumes this later.
-export async function getLeadCreationTrend(days = 30): Promise<LeadCreationTrendPoint[]> {
+export async function getLeadCreationTrend(days = 30): Promise<LeadCreationTrendPoint[] | null> {
   const supabase = await createClient();
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - days);
@@ -144,25 +149,46 @@ export async function getLeadCreationTrend(days = 30): Promise<LeadCreationTrend
     .gte("day", cutoff.toISOString().slice(0, 10))
     .order("day", { ascending: true });
 
+  /* Null, not []. The docstring says only days with at least one lead are
+     returned, so an empty series is legitimate — which is exactly why a failed
+     read must be a different value. */
   if (error) {
     console.error("getLeadCreationTrend error:", error);
-    return [];
+    return null;
   }
   return (data ?? []) as unknown as LeadCreationTrendPoint[];
 }
 
+/**
+ * Every lead analytics figure, each able to be absent on its own.
+ *
+ * **Null means that figure's read failed. It is not an empty result.** The
+ * distinction is sharper here than anywhere else in the app, because several
+ * of these views legitimately return nothing — `creationTrend` returns only
+ * days that had at least one lead, so an empty series is a real answer. If
+ * failure also produced an empty series the two would be indistinguishable,
+ * and an analytics page would draw a flat line through a broken query.
+ *
+ * `outcomes` was nullable from the start and the other ten were not; they are
+ * now consistent with it.
+ *
+ * Nothing consumes this module yet — the sidebar lists Analytics as planned —
+ * so these are types only, with no UI built against them. Whichever page
+ * eventually reads it inherits the obligation to render null as an error
+ * state rather than as a zero.
+ */
 export interface LeadAnalyticsSnapshot {
   outcomes: LeadOutcomes | null;
-  byStage: LeadStageCount[];
-  bySource: LeadDimensionBreakdown[];
-  byStaff: LeadDimensionBreakdown[];
-  byBrand: LeadDimensionBreakdown[];
-  byVehicle: LeadVehicleBreakdown[];
-  lostReasons: LeadLostReasonCount[];
-  followUps: LeadFollowUpCompletion[];
-  creationTrend: LeadCreationTrendPoint[];
-  stageFunnel: LeadStageFunnelRow[];
-  stageTransitions: LeadStageTransition[];
+  byStage: LeadStageCount[] | null;
+  bySource: LeadDimensionBreakdown[] | null;
+  byStaff: LeadDimensionBreakdown[] | null;
+  byBrand: LeadDimensionBreakdown[] | null;
+  byVehicle: LeadVehicleBreakdown[] | null;
+  lostReasons: LeadLostReasonCount[] | null;
+  followUps: LeadFollowUpCompletion[] | null;
+  creationTrend: LeadCreationTrendPoint[] | null;
+  stageFunnel: LeadStageFunnelRow[] | null;
+  stageTransitions: LeadStageTransition[] | null;
 }
 
 export async function getLeadAnalyticsSnapshot(): Promise<LeadAnalyticsSnapshot> {

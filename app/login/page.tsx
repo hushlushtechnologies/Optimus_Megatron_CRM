@@ -1,3 +1,7 @@
+/*
+ * public-route: the sign-in screen. It has to be reachable without a
+ * session, and proxy.ts bounces an already-signed-in visitor to /admin.
+ */
 "use client";
 
 import { Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
