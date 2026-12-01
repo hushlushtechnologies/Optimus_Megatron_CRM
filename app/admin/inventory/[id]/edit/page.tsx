@@ -10,16 +10,12 @@ interface EditCarPageProps {
 
 export default async function EditCarPage({ params }: EditCarPageProps) {
   const { id } = await params;
-
   const [lookups, existingCar, media] = await Promise.all([
     getAddCarLookups(),
     getCarDraft(id),
     getCarMedia(id),
   ]);
-
-  if (!existingCar) {
-    notFound();
-  }
+  if (!existingCar) notFound();
 
   const isPublished =
     (existingCar.publishing_status as unknown as { slug: string } | null)?.slug === "published";
@@ -29,6 +25,7 @@ export default async function EditCarPage({ params }: EditCarPageProps) {
     brand_id: existingCar.brand_id ?? "",
     model_id: existingCar.model_id ?? "",
     variant_id: existingCar.variant_id,
+    variant_text: existingCar.variant_text,
     manufacturing_year: existingCar.manufacturing_year,
     stock_id: existingCar.stock_id,
     vin: existingCar.vin ?? "",
@@ -90,19 +87,13 @@ export default async function EditCarPage({ params }: EditCarPageProps) {
   };
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-h1">Edit Vehicle</h1>
-        <p className="text-body-sm text-text-muted">{existingCar.display_title}</p>
-      </div>
-      <AddCarForm
-        mode="edit"
-        carId={id}
-        isPublished={isPublished}
-        initialValues={initialValues}
-        initialLookups={lookups}
-        initialMedia={media}
-      />
-    </div>
+    <AddCarForm
+      mode="edit"
+      carId={id}
+      isPublished={isPublished}
+      initialValues={initialValues}
+      initialLookups={lookups}
+      initialMedia={media}
+    />
   );
 }

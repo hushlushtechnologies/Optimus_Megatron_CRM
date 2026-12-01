@@ -1,16 +1,31 @@
 "use client";
 
+import type { ColumnPinningState } from "@tanstack/react-table";
+
 import { DataTable } from "@/src/components/shared/data-table/data-table";
 import { TableCustomizer } from "@/src/components/shared/data-table/table-customizer";
 import { useTablePreferences } from "@/src/hooks/use-table-preferences";
 
 import {
-  getInventoryColumns,
+  CUSTOMIZABLE_COLUMNS,
   DEFAULT_COLUMN_ORDER,
   DEFAULT_COLUMN_VISIBILITY,
-  CUSTOMIZABLE_COLUMNS,
+  getInventoryColumns,
   type InventoryCarRow,
 } from "@/src/components/inventory/inventory-columns";
+
+/* =========================================================
+   PINNED COLUMNS
+========================================================= */
+
+const INVENTORY_COLUMN_PINNING: ColumnPinningState = {
+  left: ["select", "image"],
+  right: ["actions"],
+};
+
+/* =========================================================
+   TYPES
+========================================================= */
 
 interface InventoryTableProps {
   rows: InventoryCarRow[];
@@ -21,6 +36,10 @@ interface InventoryTableProps {
   onRestore: (id: string) => void;
   onRequestDelete: (id: string) => void;
 }
+
+/* =========================================================
+   INVENTORY TABLE
+========================================================= */
 
 export function InventoryTable({
   rows,
@@ -34,9 +53,7 @@ export function InventoryTable({
   const { columnVisibility, setColumnVisibility, columnOrder, setColumnOrder, reset, isHydrated } =
     useTablePreferences("omc-inventory-table", {
       columnVisibility: DEFAULT_COLUMN_VISIBILITY,
-
       columnOrder: DEFAULT_COLUMN_ORDER,
-
       sorting: [],
     });
 
@@ -49,9 +66,7 @@ export function InventoryTable({
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {/* ============================================
-          TABLE OPTIONS
-      ============================================ */}
+      {/* TABLE OPTIONS */}
 
       <div className="flex items-center justify-end">
         <TableCustomizer
@@ -67,9 +82,7 @@ export function InventoryTable({
         />
       </div>
 
-      {/* ============================================
-          INVENTORY TABLE
-      ============================================ */}
+      {/* INVENTORY TABLE */}
 
       <div className="min-w-0">
         <DataTable
@@ -79,11 +92,17 @@ export function InventoryTable({
           enableRowSelection
           rowSelection={rowSelection}
           onRowSelectionChange={onRowSelectionChange}
-          columnVisibility={isHydrated ? columnVisibility : DEFAULT_COLUMN_VISIBILITY}
+          columnVisibility={{
+            ...(isHydrated ? columnVisibility : DEFAULT_COLUMN_VISIBILITY),
+            select: true,
+            actions: true,
+          }}
           onColumnVisibilityChange={setColumnVisibility}
           columnOrder={isHydrated ? columnOrder : DEFAULT_COLUMN_ORDER}
           onColumnOrderChange={setColumnOrder}
+          columnPinning={INVENTORY_COLUMN_PINNING}
           enableColumnResizing
+          ariaLabel="Vehicle inventory table"
         />
       </div>
     </div>

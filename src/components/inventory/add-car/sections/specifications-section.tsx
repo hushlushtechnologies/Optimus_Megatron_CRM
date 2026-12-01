@@ -1,131 +1,45 @@
 "use client";
 
-import { useFormContext, Controller } from "react-hook-form";
-import { Card } from "@/src/components/ui/card";
+import { Controller, useFormContext } from "react-hook-form";
+import { Gauge } from "lucide-react";
+import { FormSection, FormGrid } from "@/src/components/shared/forms/form-page";
 import { Input } from "@/src/components/ui/input";
 import { Select } from "@/src/components/ui/select";
 import type { AddCarDraftValues } from "@/src/lib/validation/car";
 import type { AddCarLookups } from "@/src/lib/supabase/inventory-lookups";
 
-interface SpecificationsSectionProps {
+interface SpecificationsSectionProps { invalid?: boolean;
   lookups: Pick<AddCarLookups, "fuelTypes" | "transmissionTypes" | "driveTypes" | "bodyTypes">;
 }
+const NUMBER_FIELDS = [
+  { name: "engine_capacity_cc", label: "Engine capacity (cc)" }, { name: "cylinders", label: "Cylinders" },
+  { name: "horsepower", label: "Horsepower (hp)" }, { name: "torque_nm", label: "Torque (Nm)" },
+  { name: "doors", label: "Doors" }, { name: "seats", label: "Seats" }, { name: "number_of_keys", label: "Number of keys" },
+] as const;
 
-export function SpecificationsSection({ lookups }: SpecificationsSectionProps) {
-  const {
-    register,
-    control,
-    formState: { errors },
-  } = useFormContext<AddCarDraftValues>();
-
+export function SpecificationsSection({ invalid = false, lookups }: SpecificationsSectionProps) {
+  const { register, control, formState: { errors } } = useFormContext<AddCarDraftValues>();
+  const selects = [
+    { name: "fuel_type_id", label: "Fuel type", options: lookups.fuelTypes },
+    { name: "transmission_id", label: "Transmission", options: lookups.transmissionTypes },
+    { name: "drive_type_id", label: "Drive type", options: lookups.driveTypes },
+    { name: "body_type_id", label: "Body type", options: lookups.bodyTypes },
+  ] as const;
   return (
-    <Card id="specifications" padding="lg" className="scroll-mt-24">
-      <h2 className="text-h3">Vehicle Specifications</h2>
-      <p className="text-body-sm text-text-muted mt-1 mb-6">
-        Mechanical and physical details for this vehicle.
-      </p>
-
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Input
-          label="Mileage / KM Driven"
-          type="number"
-          placeholder="e.g. 4500"
-          error={errors.mileage_km?.message}
-          {...register("mileage_km")}
-        />
-
-        <Controller
-          control={control}
-          name="fuel_type_id"
-          render={({ field }) => (
-            <Select
-              label="Fuel Type"
-              placeholder="Select fuel type"
-              options={lookups.fuelTypes.map((f) => ({
-                value: f.id,
-                label: f.name,
-              }))}
-              {...field}
-              value={field.value ?? ""}
-            />
-          )}
-        />
-
-        <Controller
-          control={control}
-          name="transmission_id"
-          render={({ field }) => (
-            <Select
-              label="Transmission"
-              placeholder="Select transmission"
-              options={lookups.transmissionTypes.map((t) => ({
-                value: t.id,
-                label: t.name,
-              }))}
-              {...field}
-              value={field.value ?? ""}
-            />
-          )}
-        />
-
-        <Controller
-          control={control}
-          name="drive_type_id"
-          render={({ field }) => (
-            <Select
-              label="Drive Type"
-              placeholder="Select drive type"
-              options={lookups.driveTypes.map((d) => ({
-                value: d.id,
-                label: d.name,
-              }))}
-              {...field}
-              value={field.value ?? ""}
-            />
-          )}
-        />
-
-        <Controller
-          control={control}
-          name="body_type_id"
-          render={({ field }) => (
-            <Select
-              label="Body Type"
-              placeholder="Select body type"
-              options={lookups.bodyTypes.map((b) => ({
-                value: b.id,
-                label: b.name,
-              }))}
-              {...field}
-              value={field.value ?? ""}
-            />
-          )}
-        />
-
-        <Input label="Engine" placeholder="e.g. 4.0L Twin-Turbo V8" {...register("engine")} />
-        <Input label="Engine Capacity (cc)" type="number" {...register("engine_capacity_cc")} />
-        <Input label="Cylinders" type="number" {...register("cylinders")} />
-        <Input label="Horsepower (hp)" type="number" {...register("horsepower")} />
-        <Input label="Torque (Nm)" type="number" {...register("torque_nm")} />
-        <Input label="Doors" type="number" {...register("doors")} />
-        <Input label="Seats" type="number" {...register("seats")} />
-        <Input label="Number of Keys" type="number" {...register("number_of_keys")} />
-
-        <Input
-          label="Total Units"
-          type="number"
-          min={0}
-          error={errors.total_units?.message}
-          {...register("total_units")}
-        />
-        <Input
-          label="Available Units"
-          type="number"
-          min={0}
-          error={errors.available_units?.message}
-          {...register("available_units")}
-        />
+    <FormSection id="specifications" invalid={invalid} title="Vehicle specifications" description="Mechanical, physical and stock quantity details." icon={<Gauge className="size-5" />}>
+      <FormGrid>
+        <Input label="Mileage (km)" type="number" placeholder="e.g. 4500" error={errors.mileage_km?.message} {...register("mileage_km")} />
+        {selects.map((item) => <Controller key={item.name} control={control} name={item.name} render={({ field }) => <Select label={item.label} options={[{ value: "", label: "Not specified" }, ...item.options.map((option) => ({ value: option.id, label: option.name }))]} {...field} value={field.value ?? ""} error={errors[item.name]?.message} />} />)}
+        <Input label="Engine" placeholder="e.g. 4.0L Twin-Turbo V8" error={errors.engine?.message} {...register("engine")} />
+        {NUMBER_FIELDS.map((item) => <Input key={item.name} label={item.label} type="number" error={errors[item.name]?.message} {...register(item.name)} />)}
+      </FormGrid>
+      <div className="border-border space-y-4 border-t pt-5">
+        <h3 className="text-label">Stock quantities</h3>
+        <FormGrid>
+          <Input label="Total units" type="number" min={0} required error={errors.total_units?.message} {...register("total_units")} />
+          <Input label="Available units" type="number" min={0} required error={errors.available_units?.message} {...register("available_units")} />
+        </FormGrid>
       </div>
-    </Card>
+    </FormSection>
   );
 }

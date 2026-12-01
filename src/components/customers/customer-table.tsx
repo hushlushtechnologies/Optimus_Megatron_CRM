@@ -1,42 +1,48 @@
 "use client";
 
-import { useState } from "react";
-import { toast } from "sonner";
-import {
-  Trash2,
-  Archive,
-  ArchiveRestore,
-  Tag,
-  UserCog,
-  ShieldOff,
-  FileText,
-  FileSpreadsheet,
-} from "lucide-react";
-import { DataTable } from "@/src/components/shared/data-table/data-table";
-import { TableCustomizer } from "@/src/components/shared/data-table/table-customizer";
-import { Pagination } from "@/src/components/shared/pagination";
-import { BulkActionBar } from "@/src/components/shared/bulk-action-bar";
-import { ConfirmDialog } from "@/src/components/shared/confirm-dialog";
-import { SelectActionDialog } from "@/src/components/shared/select-action-dialog";
-import { NoSearchResults } from "@/src/components/shared/no-search-results";
-import { useTablePreferences } from "@/src/hooks/use-table-preferences";
-import { triggerDownloadFromUrl } from "@/src/lib/utils/trigger-download";
-import {
-  getCustomerColumns,
-  DEFAULT_CUSTOMER_COLUMN_ORDER,
-  DEFAULT_CUSTOMER_COLUMN_VISIBILITY,
-  CUSTOMIZABLE_CUSTOMER_COLUMNS,
-  type CustomerRow,
-} from "@/src/components/customers/customer-columns";
 import {
   bulkAddTag,
-  bulkChangeStatus,
-  bulkAssignPrm,
-  bulkDisableAccount,
   bulkArchiveCustomers,
+  bulkAssignPrm,
+  bulkChangeStatus,
+  bulkDisableAccount,
   bulkRestoreCustomers,
   deleteCustomers,
 } from "@/app/admin/customers/actions";
+import {
+  CUSTOMIZABLE_CUSTOMER_COLUMNS,
+  DEFAULT_CUSTOMER_COLUMN_ORDER,
+  DEFAULT_CUSTOMER_COLUMN_VISIBILITY,
+  getCustomerColumns,
+  type CustomerRow,
+} from "@/src/components/customers/customer-columns";
+import { BulkActionBar } from "@/src/components/shared/bulk-action-bar";
+import { ConfirmDialog } from "@/src/components/shared/confirm-dialog";
+import { DataTable } from "@/src/components/shared/data-table/data-table";
+import { TableCustomizer } from "@/src/components/shared/data-table/table-customizer";
+import { NoSearchResults } from "@/src/components/shared/no-search-results";
+import { Pagination } from "@/src/components/shared/pagination";
+import { SelectActionDialog } from "@/src/components/shared/select-action-dialog";
+import { useTablePreferences } from "@/src/hooks/use-table-preferences";
+import { triggerDownloadFromUrl } from "@/src/lib/utils/trigger-download";
+import type { ColumnPinningState } from "@tanstack/react-table";
+import {
+  Archive,
+  ArchiveRestore,
+  FileSpreadsheet,
+  FileText,
+  ShieldOff,
+  Tag,
+  Trash2,
+  UserCog,
+} from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+
+const CUSTOMER_COLUMN_PINNING: ColumnPinningState = {
+  left: ["select", "avatar"],
+  right: ["actions"],
+};
 
 const LIFECYCLE_OPTIONS = ["Prospect", "Active", "VIP", "Inactive", "Do Not Contact"].map((v) => ({
   value: v,
@@ -163,7 +169,7 @@ export function CustomerTable({
       ];
 
   return (
-    <div className="flex flex-col gap-3 pb-20">
+    <div className="flex min-w-0 flex-col gap-3 pb-20">
       <div className="flex justify-end">
         <TableCustomizer
           columns={CUSTOMIZABLE_CUSTOMER_COLUMNS}
@@ -180,11 +186,17 @@ export function CustomerTable({
         enableRowSelection
         rowSelection={rowSelection}
         onRowSelectionChange={onRowSelectionChange}
-        columnVisibility={isHydrated ? columnVisibility : DEFAULT_CUSTOMER_COLUMN_VISIBILITY}
+        columnVisibility={{
+          ...(isHydrated ? columnVisibility : DEFAULT_CUSTOMER_COLUMN_VISIBILITY),
+          select: true,
+          actions: true,
+        }}
         onColumnVisibilityChange={setColumnVisibility}
         columnOrder={isHydrated ? columnOrder : DEFAULT_CUSTOMER_COLUMN_ORDER}
         onColumnOrderChange={setColumnOrder}
+        columnPinning={CUSTOMER_COLUMN_PINNING}
         enableColumnResizing
+        ariaLabel="Customer table"
       />
 
       <Pagination

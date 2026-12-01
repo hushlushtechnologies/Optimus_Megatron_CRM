@@ -3,23 +3,25 @@
 import { useId, useMemo, useRef, type CSSProperties, type ReactNode } from "react";
 
 import {
-  useReactTable,
+  flexRender,
   getCoreRowModel,
   getSortedRowModel,
-  flexRender,
+  useReactTable,
+  type Column,
   type ColumnDef,
-  type SortingState,
-  type RowSelectionState,
-  type VisibilityState,
   type ColumnOrderState,
+  type ColumnPinningState,
   type Header,
+  type RowSelectionState,
+  type SortingState,
+  type VisibilityState,
 } from "@tanstack/react-table";
 
 import {
   DndContext,
-  closestCenter,
-  PointerSensor,
   KeyboardSensor,
+  PointerSensor,
+  closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
@@ -27,14 +29,15 @@ import {
 
 import {
   SortableContext,
+  arrayMove,
   horizontalListSortingStrategy,
-  useSortable,
   sortableKeyboardCoordinates,
+  useSortable,
 } from "@dnd-kit/sortable";
 
 import { CSS } from "@dnd-kit/utilities";
 
-import { ArrowUp, ArrowDown, ArrowUpDown, GripVertical } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, GripVertical } from "lucide-react";
 
 import { Skeleton } from "@/src/components/ui/skeleton";
 import { cn } from "@/src/lib/utils/cn";
@@ -68,9 +71,39 @@ interface DataTableProps<TData> {
   columnOrder?: ColumnOrderState;
   onColumnOrderChange?: (order: ColumnOrderState) => void;
 
+  /** Optional fixed columns, in their desired left/right order. */
+  columnPinning?: ColumnPinningState;
+
   enableColumnResizing?: boolean;
 
   ariaLabel?: string;
+}
+
+/* =========================================================
+   PINNED COLUMN STYLES
+========================================================= */
+
+function getPinnedColumnStyles<TData>(column: Column<TData, unknown>): CSSProperties {
+  const pinned = column.getIsPinned();
+
+  if (!pinned) {
+    return { width: column.getSize() };
+  }
+
+  const isLeftBoundary = pinned === "left" && column.getIsLastColumn("left");
+  const isRightBoundary = pinned === "right" && column.getIsFirstColumn("right");
+
+  return {
+    width: column.getSize(),
+    position: "sticky",
+    left: pinned === "left" ? column.getStart("left") : undefined,
+    right: pinned === "right" ? column.getAfter("right") : undefined,
+    boxShadow: isLeftBoundary
+      ? "1px 0 0 var(--color-border), 5px 0 8px -6px rgba(0, 0, 0, 0.25)"
+      : isRightBoundary
+        ? "-1px 0 0 var(--color-border), -5px 0 8px -6px rgba(0, 0, 0, 0.25)"
+        : undefined,
+  };
 }
 
 /* =========================================================
@@ -100,6 +133,7 @@ function DataTableContent<TData>({
   onColumnVisibilityChange,
   columnOrder,
   onColumnOrderChange,
+  columnPinning,
   enableColumnResizing = false,
   ariaLabel,
 }: DataTableProps<TData>) {
@@ -112,6 +146,8 @@ function DataTableContent<TData>({
   const generatedId = useId();
 
   const dndId = `data-table-dnd-${generatedId}`;
+
+  const hasPinnedColumns = Boolean(columnPinning?.left?.length || columnPinning?.right?.length);
 
   /* =======================================================
      DND SENSORS
@@ -145,6 +181,7 @@ function DataTableContent<TData>({
 
     enableRowSelection,
 
+    enableColumnPinning: hasPinnedColumns,
     columnResizeMode: "onChange",
     enableColumnResizing,
 
@@ -156,6 +193,8 @@ function DataTableContent<TData>({
       ...(columnVisibility !== undefined ? { columnVisibility } : {}),
 
       ...(columnOrder !== undefined ? { columnOrder } : {}),
+
+      ...(columnPinning !== undefined ? { columnPinning } : {}),
     },
 
     /* =====================================================
@@ -211,23 +250,40 @@ function DataTableContent<TData>({
      VISIBLE COLUMNS
   ======================================================= */
 
-  const visibleColumns = table.getVisibleLeafColumns();
+  // Use the same left/center/right order for headers, rows and skeletons.
+  const visibleColumns = hasPinnedColumns
+    ? [
+        ...table.getLeftVisibleLeafColumns(),
+        ...table.getCenterVisibleLeafColumns(),
+        ...table.getRightVisibleLeafColumns(),
+      ]
+    : table.getVisibleLeafColumns();
 
-  const draggableIds = visibleColumns.map((column) => column.id);
+  const draggableIds = visibleColumns
+    .filter((column) => !column.getIsPinned() && column.id !== "select" && column.id !== "actions")
+    .map((column) => column.id);
 
   /* =======================================================
      TABLE WIDTH
   ======================================================= */
 
-  const tableWidth = table.getTotalSize();
+  const tableWidth = hasPinnedColumns
+    ? visibleColumns.reduce((total, column) => total + column.getSize(), 0)
+    : table.getTotalSize();
 
   /* =======================================================
      SCROLL CONTROLS KEY
   ======================================================= */
 
   const scrollContentKey = useMemo(
-    () => [columnOrder?.join(",") ?? "", JSON.stringify(columnVisibility ?? {}), tableWidth].join(":"),
-    [columnOrder, columnVisibility, tableWidth],
+    () =>
+      [
+        columnOrder?.join(",") ?? "",
+        JSON.stringify(columnVisibility ?? {}),
+        JSON.stringify(columnPinning ?? {}),
+        tableWidth,
+      ].join(":"),
+    [columnOrder, columnVisibility, columnPinning, tableWidth],
   );
 
   /* =======================================================
@@ -241,26 +297,35 @@ function DataTableContent<TData>({
       return;
     }
 
-    const currentOrder =
-      columnOrder && columnOrder.length > 0
-        ? columnOrder
-        : table.getAllLeafColumns().map((column) => column.id);
+    const activeId = String(active.id);
+    const overId = String(over.id);
 
-    const oldIndex = currentOrder.indexOf(String(active.id));
+    // Fixed columns must not be drag sources or drop targets.
+    if (!draggableIds.includes(activeId) || !draggableIds.includes(overId)) {
+      return;
+    }
 
-    const newIndex = currentOrder.indexOf(String(over.id));
+    // TanStack resolves the persisted order and appends any new columns.
+    const currentOrder = table.getAllLeafColumns().map((column) => column.id);
+    const oldIndex = currentOrder.indexOf(activeId);
+    const newIndex = currentOrder.indexOf(overId);
 
     if (oldIndex === -1 || newIndex === -1) {
       return;
     }
 
-    const next = [...currentOrder];
+    const next = arrayMove(currentOrder, oldIndex, newIndex);
 
-    next.splice(oldIndex, 1);
+    if (!hasPinnedColumns) {
+      onColumnOrderChange(next);
+      return;
+    }
 
-    next.splice(newIndex, 0, String(active.id));
+    const left = (columnPinning?.left ?? []).filter((id) => next.includes(id));
+    const right = (columnPinning?.right ?? []).filter((id) => next.includes(id));
+    const center = next.filter((id) => !left.includes(id) && !right.includes(id));
 
-    onColumnOrderChange(next);
+    onColumnOrderChange([...left, ...center, ...right]);
   }
 
   /* =======================================================
@@ -303,16 +368,28 @@ function DataTableContent<TData>({
       >
         <DndContext id={dndId} sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
           <table
-            className="border-collapse text-left"
+            className={cn(
+              "text-left",
+              hasPinnedColumns ? "table-fixed border-separate border-spacing-0" : "border-collapse",
+            )}
             style={{
               width: tableWidth,
             }}
           >
+            {/* Fixed table layout keeps actual widths and sticky offsets in sync. */}
+            {hasPinnedColumns && (
+              <colgroup>
+                {visibleColumns.map((column) => (
+                  <col key={column.id} style={{ width: column.getSize() }} />
+                ))}
+              </colgroup>
+            )}
+
             {/* =============================================
                 TABLE HEADER
             ============================================= */}
 
-            <thead className="bg-card sticky top-0 z-10">
+            <thead className={cn("bg-card sticky top-0", hasPinnedColumns ? "z-30" : "z-10")}>
               <SortableContext items={draggableIds} strategy={horizontalListSortingStrategy}>
                 {headerGroups.map((headerGroup) => (
                   <tr key={headerGroup.id} className="border-border border-b">
@@ -320,12 +397,9 @@ function DataTableContent<TData>({
                       <DraggableHeader
                         key={header.id}
                         header={header}
-                        draggable={
-                          !!onColumnOrderChange &&
-                          header.column.id !== "select" &&
-                          header.column.id !== "actions"
-                        }
+                        draggable={!!onColumnOrderChange && draggableIds.includes(header.column.id)}
                         enableColumnResizing={enableColumnResizing}
+                        hasPinnedColumns={hasPinnedColumns}
                       />
                     ))}
                   </tr>
@@ -342,14 +416,19 @@ function DataTableContent<TData>({
                 ? Array.from({
                     length: 6,
                   }).map((_, rowIndex) => (
-                    <tr key={`skeleton-${rowIndex}`} className="border-border border-b last:border-0">
+                    <tr
+                      key={`skeleton-${rowIndex}`}
+                      className="group/data-row border-border border-b last:border-0"
+                    >
                       {visibleColumns.map((column) => (
                         <td
                           key={column.id}
-                          style={{
-                            width: column.getSize(),
-                          }}
-                          className="px-4 py-3"
+                          style={getPinnedColumnStyles(column)}
+                          className={cn(
+                            "px-4 py-3",
+                            hasPinnedColumns && "border-border border-b group-last/data-row:border-b-0",
+                            column.getIsPinned() && "bg-card z-10 px-2",
+                          )}
                         >
                           <Skeleton className="h-4 w-full max-w-32" />
                         </td>
@@ -361,7 +440,7 @@ function DataTableContent<TData>({
                       key={row.id}
                       data-state={row.getIsSelected() ? "selected" : undefined}
                       className={cn(
-                        `border-border hover:bg-card-hover border-b transition-colors last:border-0`,
+                        "group/data-row border-border hover:bg-card-hover border-b transition-colors last:border-0",
                         row.getIsSelected() && "bg-primary/5",
                       )}
                     >
@@ -369,9 +448,19 @@ function DataTableContent<TData>({
                         <td
                           key={cell.id}
                           style={{
-                            width: cell.column.getSize(),
+                            ...getPinnedColumnStyles(cell.column),
+                            backgroundColor:
+                              cell.column.getIsPinned() && row.getIsSelected()
+                                ? "color-mix(in srgb, var(--color-card) 95%, var(--color-primary) 5%)"
+                                : undefined,
                           }}
-                          className="text-body-sm text-text-primary px-4 py-3"
+                          className={cn(
+                            "text-text-primary px-4 py-3 text-sm",
+                            hasPinnedColumns &&
+                              "border-border border-b break-words group-last/data-row:border-b-0",
+                            cell.column.getIsPinned() &&
+                              "bg-card group-hover/data-row:bg-card-hover z-10 px-2 focus-within:z-20",
+                          )}
                         >
                           {flexRender(cell.column.columnDef.cell, cell.getContext())}
                         </td>
@@ -400,23 +489,27 @@ function DraggableHeader<TData>({
   header,
   draggable,
   enableColumnResizing,
+  hasPinnedColumns,
 }: {
   header: Header<TData, unknown>;
   draggable: boolean;
   enableColumnResizing: boolean;
+  hasPinnedColumns: boolean;
 }) {
+  const pinned = header.column.getIsPinned();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: header.column.id,
-    disabled: !draggable,
+    disabled: { draggable: !draggable, droppable: !draggable },
   });
 
   const style: CSSProperties = {
-    transform: CSS.Translate.toString(transform),
-    transition,
+    ...getPinnedColumnStyles(header.column),
     width: header.getSize(),
+    transform: pinned ? undefined : CSS.Translate.toString(transform),
+    transition: pinned ? undefined : transition,
     opacity: isDragging ? 0.6 : 1,
-    position: "relative",
-    zIndex: isDragging ? 20 : undefined,
+    position: pinned ? "sticky" : "relative",
+    zIndex: pinned ? 30 : isDragging ? 20 : undefined,
   };
 
   const canSort = header.column.getCanSort();
@@ -441,12 +534,19 @@ function DraggableHeader<TData>({
       ref={setNodeRef}
       style={style}
       scope="col"
+      colSpan={header.colSpan}
       aria-sort={
         sortDir === "asc" ? "ascending" : sortDir === "desc" ? "descending" : canSort ? "none" : undefined
       }
-      className="text-label px-4 py-3 whitespace-nowrap"
+      className={cn(
+        "text-label px-4 py-3 whitespace-nowrap",
+        hasPinnedColumns && "border-border border-b",
+        pinned && "bg-card px-2",
+      )}
     >
-      <div className="flex items-center gap-1.5">
+      <div
+        className={cn("flex items-center gap-1.5", hasPinnedColumns && !pinned && "min-w-0 overflow-hidden")}
+      >
         {/* ===============================================
             DRAG HANDLE
         =============================================== */}
@@ -462,7 +562,7 @@ function DraggableHeader<TData>({
             title="Drag to reorder, or use keyboard"
             {...attributes}
             {...listeners}
-            className="text-text-subtle hover:text-text-muted cursor-grab touch-none transition-colors active:cursor-grabbing"
+            className="text-text-subtle hover:text-text-muted shrink-0 cursor-grab touch-none transition-colors active:cursor-grabbing"
           >
             <GripVertical className="size-3.5" aria-hidden="true" />
           </button>
@@ -497,7 +597,7 @@ function DraggableHeader<TData>({
           COLUMN RESIZE HANDLE
       =============================================== */}
 
-      {enableColumnResizing && header.column.getCanResize() && (
+      {enableColumnResizing && !pinned && header.column.getCanResize() && (
         <div
           onMouseDown={header.getResizeHandler()}
           onTouchStart={header.getResizeHandler()}

@@ -1,3 +1,4 @@
+import { notFound } from "next/navigation";
 import { getAddCarLookups, getCarDraft } from "@/src/lib/supabase/inventory-lookups";
 import { getCarMedia } from "@/src/lib/supabase/media-queries";
 import { AddCarForm } from "@/src/components/inventory/add-car/add-car-form";
@@ -17,12 +18,18 @@ export default async function NewCarPage({ searchParams }: NewCarPageProps) {
     carId ? getCarMedia(carId) : Promise.resolve([]),
   ]);
 
+  if (carId && !existingCar) notFound();
+
+  const isPublished =
+    (existingCar?.publishing_status as unknown as { slug: string } | null | undefined)?.slug === "published";
+
   const initialValues: Partial<AddCarDraftValues> | null = existingCar
     ? {
         display_title: existingCar.display_title,
         brand_id: existingCar.brand_id ?? "",
         model_id: existingCar.model_id ?? "",
         variant_id: existingCar.variant_id,
+        variant_text: existingCar.variant_text,
         manufacturing_year: existingCar.manufacturing_year,
         stock_id: existingCar.stock_id,
         vin: existingCar.vin ?? "",
@@ -85,20 +92,13 @@ export default async function NewCarPage({ searchParams }: NewCarPageProps) {
     : null;
 
   return (
-    <div className="flex flex-col gap-4">
-      <div>
-        <h1 className="text-h1">Add Car</h1>
-        <p className="text-body-sm text-text-muted">
-          All sections are live — fill in what you need and publish when ready.
-        </p>
-      </div>
-      <AddCarForm
-        mode="create"
-        carId={carId}
-        initialValues={initialValues}
-        initialLookups={lookups}
-        initialMedia={media}
-      />
-    </div>
+    <AddCarForm
+      mode="create"
+      carId={carId}
+      isPublished={isPublished}
+      initialValues={initialValues}
+      initialLookups={lookups}
+      initialMedia={media}
+    />
   );
 }
