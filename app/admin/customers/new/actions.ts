@@ -1,10 +1,10 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { createClient } from "@/src/lib/supabase/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
-import { addCustomerSchema, normalizeUaePhone, type AddCustomerValues } from "@/src/lib/validation/customer";
 import { assertCanManageCustomers } from "@/src/lib/supabase/customer-permissions";
+import { createClient } from "@/src/lib/supabase/server";
+import { addCustomerSchema, normalizeUaePhone, type AddCustomerValues } from "@/src/lib/validation/customer";
+import { revalidatePath } from "next/cache";
 
 function mapSaveError(error: { code?: string; message: string }): string {
   if (error.code === "23505") {
@@ -34,6 +34,7 @@ export async function createCustomer(values: AddCustomerValues, tagIds: string[]
     const adminClient = createAdminClient();
     const { data: invited, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(
       parsed.data.email,
+      { redirectTo: process.env.CUSTOMER_ACCOUNT_REDIRECT_URL || undefined },
     );
 
     if (inviteError) {

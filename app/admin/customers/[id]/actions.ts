@@ -1,9 +1,9 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
-import { createClient } from "@/src/lib/supabase/server";
 import { createAdminClient } from "@/src/lib/supabase/admin";
 import { assertCanManageCustomers } from "@/src/lib/supabase/customer-permissions";
+import { createClient } from "@/src/lib/supabase/server";
+import { revalidatePath } from "next/cache";
 
 async function logActivity(customerId: string, activityType: string, description: string) {
   const supabase = await createClient();
@@ -101,7 +101,9 @@ export async function sendAccountSetupEmail(customerId: string, email: string) {
   }
 
   const adminClient = createAdminClient();
-  const { data: invited, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email);
+  const { data: invited, error: inviteError } = await adminClient.auth.admin.inviteUserByEmail(email, {
+    redirectTo: process.env.CUSTOMER_ACCOUNT_REDIRECT_URL || undefined,
+  });
 
   if (inviteError) {
     console.error("sendAccountSetupEmail error:", inviteError);

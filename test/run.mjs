@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /*
 |--------------------------------------------------------------------------
@@ -45,7 +45,7 @@ function runFile(name) {
         "--experimental-strip-types",
         "--no-warnings",
         "--import",
-        path.join(here, "register-alias.mjs"),
+        pathToFileURL(path.join(here, "register-alias.mjs")).href,
         path.join(here, name),
       ],
       { stdio: "inherit", cwd: process.cwd() },

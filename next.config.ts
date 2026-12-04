@@ -20,6 +20,22 @@ function supabaseImageHost(): string | null {
 
 const supabaseHost = supabaseImageHost();
 
+/*
+ * Security headers on every response.
+ *   X-Frame-Options          nobody can embed the admin inside their page (clickjacking)
+ *   X-Content-Type-Options   the browser trusts our declared file types
+ *   Referrer-Policy          internal URLs aren't leaked to other sites
+ *   Permissions-Policy       no camera/mic/location unless we add it deliberately
+ *   Strict-Transport-Security  always HTTPS once visited
+ */
+const securityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+];
+
 const nextConfig: NextConfig = {
   images: {
     remotePatterns: supabaseHost
@@ -33,13 +49,14 @@ const nextConfig: NextConfig = {
       : [],
   },
 
+  async headers() {
+    return [{ source: "/(.*)", headers: securityHeaders }];
+  },
+
   /*
    * Export routes read the logo off the file system at request time, so the
    * asset has to be traced into the serverless bundle or it is missing in
    * production.
-   *
-   * Paths are relative to the project root, which is why the previous
-   * "./logo/main-logo.svg" never resolved: the file is at public/logo/.
    *
    * ExcelJS and jsPDF can only embed raster images, so the generators look for
    * public/logo.png. Add that PNG and every export carries the mark; without

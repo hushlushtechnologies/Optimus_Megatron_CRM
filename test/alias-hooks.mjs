@@ -1,6 +1,6 @@
 import { existsSync, statSync } from "node:fs";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 /*
 |--------------------------------------------------------------------------
@@ -100,7 +100,7 @@ export async function resolve(specifier, context, nextResolve) {
    * relies on the bundler for.
    */
   if (specifier.startsWith(".") && !path.extname(specifier)) {
-    const parentPath = context.parentURL ? new URL(context.parentURL).pathname : root;
+    const parentPath = context.parentURL ? fileURLToPath(context.parentURL) : root;
     const absolute = path.resolve(path.dirname(parentPath), specifier);
     const file = resolveToFile(absolute);
 
