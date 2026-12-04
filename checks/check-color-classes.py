@@ -123,6 +123,12 @@ STRUCTURAL = re.compile(
     r"[xytrbls]-\d+|"                                         # border-l-2
     r"\d+(?:\.\d+)?|"                                        # border-0
     r"offset-\d+|"                                            # ring-offset-2
+    # border-spacing-0, border-spacing-x-2, border-spacing-px. NON_COLOUR_SUFFIX
+    # carried a bare "spacing", which is not a class Tailwind generates; the real
+    # family takes a value, so it belongs here with the other parameterised
+    # utilities. A set of exact strings cannot spell a family, and this one cost
+    # a false positive against border-spacing-0 in data-table.tsx.
+    r"spacing(?:-[xy])?-(?:\d+(?:\.\d+)?|px|\[[^\]]+\])|"
     r"color"                                                   # a CSS property name
     r")$"
 )
